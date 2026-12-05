@@ -215,6 +215,8 @@ details.day.dup{border-color:var(--green)}details.day.ddn{border-color:var(--red
 
 .tt td,.tt th{white-space:nowrap}.tt{table-layout:auto;width:max-content;min-width:100%}.tt th{width:auto!important}.tt th:first-child,.tt td:first-child{padding-left:4px}.tt td,.tt th{padding:8px 6px}.tt .lg{width:16px;height:16px;vertical-align:-3px;margin-right:5px}
 
+.bl5 th:nth-child(1){width:22%}.bl5 th:nth-child(2){width:40%}.bl5 th:nth-child(3){width:13%}.bl5 th:nth-child(4){width:12%}.bl5 th:nth-child(5){width:13%}
+.blt td.bet .bt{display:block;white-space:nowrap;overflow:hidden;text-overflow:clip}
 </style>
 </head>
 <body>
@@ -504,16 +506,28 @@ function renderLog(m, D) {
     const s = summ(bs), g = s.w + s.l + s.p;
     const dc = !g ? 'dpend' : s.u > 0.0001 ? 'dup' : s.u < -0.0001 ? 'ddn' : '';
     return `<details class="day ${dc}" ${d === D ? 'open' : ''}><summary><span>${dayName(d)}</span><span class="${g ? cls(s.u) : ''}" style="${g ? '' : 'color:var(--muted)'}">${g ? rec(s) + ' · ' + sgnP(s.u) + 'u' : ''}${s.pending ? `<span style="color:var(--muted)">${g ? ' · ' : ''}${s.pending} pending</span>` : ''}</span></summary>
-      <table class="blt"><tr><th class="l">Tip</th><th class="l">Bet</th><th>Price</th><th>Edge</th><th>CLV</th><th>Units</th></tr>
+      <table class="blt bl5"><tr><th class="l">Tip</th><th class="l">Bet</th><th>Price</th><th>CLV</th><th>Units</th></tr>
       ${bs.map(b => `<tr class="bl ${b.src} r-${b.result}"><td class="l">${tm(b.start_et)}<span class="tv">${b.tv && b.tv.length ? b.tv[0] : '&nbsp;'}</span></td>
-        <td class="bet l">${b.text}<span class="tm2">${b.tag || ''}</span></td><td>${fmtOdds(b.price)}</td><td class="edg">${(b.edge * 100).toFixed(1)}%</td>
+        <td class="bet l"><span class="bt">${b.text}</span><span class="tm2">${b.tag || ''}</span></td><td>${fmtOdds(b.price)}</td>
         ${(() => { const c = b.clv != null ? b.clv : (b.live && b.live.clv != null ? b.live.clv : null);
           return `<td class="${c == null ? '' : cls(c)}">${c == null ? '—' : sgn(c * 100, 1) + '%'}</td>`; })()}
         <td class="${GRADED(b.result) ? cls(b.profit) : ''}"><span class="u" style="${GRADED(b.result) ? '' : 'color:var(--muted);margin-right:9px'}">${GRADED(b.result) ? sgnP(b.profit) : '—'}</span></td></tr>`).join('')}
       </table></details>`; }).join('');
   m.innerHTML = h || '';
   if (!days.length) m.innerHTML = '<div class="panel"><div class="empty">No bets yet.</div></div>';
+  fitBets(m);
+  m.querySelectorAll('details.day').forEach(d => d.addEventListener('toggle', () => fitBets(d)));
 }
+// a bet never gets cut off: if its text is wider than the column, shrink just that one until it fits
+function fitBets(root) {
+  root.querySelectorAll('td.bet .bt').forEach(el => {
+    el.style.fontSize = '';
+    if (!el.clientWidth) return;                 // inside a closed day: fitted when it opens
+    let fs = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth + 0.5 && fs > 7) { fs -= 0.5; el.style.fontSize = fs + 'px'; }
+  });
+}
+window.addEventListener('resize', () => { if (TAB === 'log') fitBets(document.getElementById('main')); });
 function renderResults(m, D) {
   const all = combined(), S = summ(all), T = summ(all.filter(b => b.date === D));
     let h = `<div class="hero"><div class="big"><span id="hv"></span><span class="roi" id="hr"></span></div>
