@@ -3,7 +3,8 @@ import os
 from datetime import timedelta
 
 from . import config as C
-from .bets import lock_cp, ready, slot_of
+from . import opens as OP
+from .bets import lock_cp, lock_time, open_state, ready, slot_of
 from . import fair as F, news
 from .model import FEATURES, predict_live
 from .util import parse_t, save
@@ -37,7 +38,8 @@ def coverage(games):
                 over=pct(tot), avg_spread_move=round(sum(moves) / len(moves), 2) if moves else None, n_ats=len(sp), n_tot=len(tot))
 
 
-def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today=None, fairs=None, tables=None):
+def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today=None, fairs=None, tables=None, oinfo=None):
+    oinfo = oinfo or {sp: OP.DEFAULT[sp] for sp in C.ORDER}
     fairs, tables = fairs or {}, tables or {}
     t0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
     out = dict(updated=now.isoformat(timespec="seconds"), sports=[dict(key=s, label=C.SPORTS[s]["label"], spread=C.SPORTS[s]["spread"]) for s in C.ORDER],
@@ -79,22 +81,24 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
     out["day_reset_hour"] = C.DAY_RESET_HOUR
     out["unit"] = C.UNIT
     # lock schedule: when each sport/market's upcoming games will be checked
-    # lock schedule for every market (each at its own measured sweet spot, so it moves as the model learns).
-    # live = at least one market at that time is proven enough to actually lock bets
+    # lock schedule for every market, each at its own measured sweet spot (moves as the model learns).
+    # at-open markets get the clock time that sport's lines are usually up. live = a proven market will actually bet
     planned, locks = {}, {}
     for sp in C.ORDER:
+        oi = oinfo.get(sp) or OP.DEFAULT[sp]
         for mk, md in (models.get(sp) or {}).items():
             if not isinstance(md, dict) or "status" not in md:
                 continue
             cp = lock_cp(md)
             live = ready(md)
-            locks.setdefault(sp, {})[mk] = dict(cp=cp, live=live, status=md.get("status"))
-            if cp == "open":
-                continue
+            locks.setdefault(sp, {})[mk] = dict(cp=cp, live=live, status=md.get("status"),
+                                                when=("lines open ~" + OP.describe(oi)) if cp == "open" else f"{cp}h before tip")
             for g in allg[sp]:
-                if g.get("state") != "pre":
+                if g.get("state") != "pre" or parse_t(g["start"]) <= now:
                     continue
-                st = slot_of(g["start"], cp)
+                st = lock_time(g, cp, oi)
+                if cp == "open" and open_state(g, st, now) == "missed":
+                    continue
                 if st <= now - timedelta(minutes=15):
                     continue
                 k = st.isoformat(timespec="minutes")
@@ -107,6 +111,7 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
                         e["live_sports"].append(sp)
     for e in planned.values():
         e["games"] = len(e["games"])
+    out["opens"] = {sp: dict(oinfo.get(sp) or OP.DEFAULT[sp], text=OP.describe(oinfo.get(sp) or OP.DEFAULT[sp])) for sp in C.ORDER}
     out["planned"] = sorted(planned.values(), key=lambda e: e["slot"])
     out["locks"] = locks
     save(os.path.join(C.DOCS, "data.json"), out)
