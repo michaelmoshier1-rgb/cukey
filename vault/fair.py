@@ -125,6 +125,38 @@ def train(games, sport, ratings):
     return out
 
 
+def asof(games, sport, ratings):
+    """For honest testing: a fair-line model refit every Monday on only the games before it. Returns fm_at(date) ->
+    the fair model as it stood on that date (None before there were enough games: the ratings alone are used)."""
+    from datetime import date, timedelta
+    rs, rt = _rows(games, sport, ratings, "spread"), _rows(games, sport, ratings, "total")
+    if not rs:
+        return lambda d: None
+    d0, d1 = date.fromisoformat(rs[0]["d"]), date.fromisoformat(rs[-1]["d"]) + timedelta(days=7)
+    cut = d0 + timedelta(days=(7 - d0.weekday()) % 7 or 7)
+    fits = []
+    while cut <= d1:
+        cs = cut.isoformat()
+        ts, tt = [r for r in rs if r["d"] < cs], [r for r in rt if r["d"] < cs]
+        fm = {}
+        if len(ts) >= MIN_GAMES:
+            fm["spread"] = {"weights": [float(v) for v in _fit([r["x"] for r in ts], [r["y"] for r in ts], RIDGE)]}
+        if len(tt) >= MIN_GAMES:
+            fm["total"] = {"weights": [float(v) for v in _fit([r["x"] for r in tt], [r["y"] for r in tt], RIDGE)]}
+        fits.append((cs, fm or None))
+        cut += timedelta(days=7)
+
+    def fm_at(d):
+        best = None
+        for cs, fm in fits:
+            if cs <= d:
+                best = fm
+            else:
+                break
+        return best
+    return fm_at
+
+
 def margin(fm, sport, g, r, inj=None):
     """Predicted home margin (fair spread = -margin). Falls back to the ratings until the model has enough games."""
     r = r or {}
