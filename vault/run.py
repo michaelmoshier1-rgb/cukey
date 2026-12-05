@@ -91,13 +91,13 @@ def main(argv=None):
     oinfo = {sp: OP.learn(allg[sp], sp) for sp in C.ORDER}
     bets, checked = B.load_all()
     skips = B.load_skips()
-    if not state.get("realigned_v1"):           # one time: move first-run bets to the model's real lock times
+    if not state.get("realigned_v2"):           # one time (v2 also covers games already under way): first-run bets -> real lock times
         for sp in C.ORDER:
             r = B.realign(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp])
             if any(r.values()):
                 log(sp, "realigned:", r)
         B.INTRA_RESET = B.bet_day(now)
-        state["realigned_v1"] = now.isoformat(timespec="minutes")
+        state["realigned_v2"] = now.isoformat(timespec="minutes")
     locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp], skips) for sp in C.ORDER)
     dropped = B.dedupe(bets, models)
     if dropped:
