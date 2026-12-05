@@ -90,7 +90,7 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
             if not isinstance(md, dict) or "status" not in md:
                 continue
             cp = lock_cp(md)
-            live = ready(md)
+            live = ready(md) and sp not in C.HOLD_SPORTS
             locks.setdefault(sp, {})[mk] = dict(cp=cp, live=live, status=md.get("status"),
                                                 when=("lines open ~" + OP.describe(oi)) if cp == "open" else f"{cp}h before tip")
             for g in allg[sp]:
@@ -124,6 +124,7 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
             e["units"] += s.get("profit") or 0
     out["skip_summary"] = {k: dict(n=v["n"], graded=v["graded"], units=round(v["units"], 2),
                                    clv=round(sum(v["clv"]) / len(v["clv"]), 4) if v["clv"] else None) for k, v in summ.items()}
+    out["hold"] = dict(C.HOLD_SPORTS)
     out["guard"] = dict(hard=C.HARD_MAX_EXP_CLV, max=C.DEFAULT_MAX_EXP_CLV, gap_sd=C.DEFAULT_GAP_SD, gap_ml=C.DEFAULT_GAP_ML,
                         min_calls=C.CAP_MIN_CALLS, max_cut=C.CAP_MAX_CUT, steam_min=C.STEAM_WINDOW_MIN, steam=C.STEAM_MOVE,
                         sd={sp: [C.SPORTS[sp]["sd"], C.SPORTS[sp]["sd_tot"]] for sp in C.ORDER})
