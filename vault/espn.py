@@ -44,6 +44,18 @@ def _line(x):
         return None
 
 
+def fix_spread_sign(sp, ml):
+    """ESPN occasionally reports a spread with the sign flipped (e.g. a -425 moneyline favorite listed at +11.5).
+    When the moneyline clearly names the favorite (12+ points of win %) and the spread disagrees by 2.5+, flip it."""
+    if not sp or not ml or sp[0] is None or ml[0] is None or ml[1] is None:
+        return sp
+    p = lambda o: -o / (-o + 100) if o < 0 else 100 / (o + 100)
+    ph = p(ml[0]) / (p(ml[0]) + p(ml[1]))
+    if abs(ph - 0.5) >= 0.12 and abs(sp[0]) >= 2.5 and ((sp[0] < 0) != (ph > 0.5)):
+        return [-sp[0]] + list(sp[1:])
+    return sp
+
+
 def odds_full(lst):
     """DraftKings spread / total / moneyline from an ESPN odds or pickcenter list:
     {"spread": {"open": [home_line, home_price, away_price], "cur": [...]}, "total": {..[line, over, under]}, "ml": {..[home, away]}}"""
@@ -91,6 +103,9 @@ def odds_full(lst):
     mo, mc = ml("open"), ml("close")
     if mo or mc:
         out["ml"] = dict(open=mo or mc, cur=mc or mo)
+    if "spread" in out and "ml" in out:
+        out["spread"] = dict(open=fix_spread_sign(out["spread"]["open"], out["ml"]["open"]),
+                             cur=fix_spread_sign(out["spread"]["cur"], out["ml"]["cur"]))
     return out if len(out) > 1 else None
 
 
