@@ -5,7 +5,7 @@ import os
 from datetime import timedelta
 
 from . import config as C, opens as OP
-from .model import clv_ev, clv_of, cur_of, norm, predict_live, threshold
+from .model import clv_ev, clv_of, cur_of, norm, predict_at, predict_live, threshold
 from .util import am_dec, load, parse_t, save
 
 PATH = os.path.join(C.DATA, "bets.json")
@@ -130,6 +130,59 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
     return made
 
 
+def realign(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=None):
+    """One-time fix for bets Cukey locked on its first run, at a time the model never picked.
+    Every upcoming game in a proven market gets the decision it would have had at its real lock time:
+      lock time still ahead  -> any bet is removed and the game gets a fresh look then
+      lock time already past -> the decision is redone with the line the model would have seen then
+                                (DraftKings' opener for opening-line markets, or the reading at that hour)."""
+    oinfo = oinfo or OP.DEFAULT[sport]
+    live = {mk: md for mk, md in (models or {}).items() if ready(md)}
+    out = dict(removed=[], relocked=[], skipped=[])
+    for g in games:
+        if g.get("state") != "pre" or parse_t(g["start"]) <= now:
+            continue
+        tip = parse_t(g["start"])
+        cands = []
+        for mk, md in live.items():
+            k = f"{sport}|{g['id']}|{mk}"
+            old = bets.get(k)
+            if old and old["result"] != "pending":
+                continue
+            cp = lock_cp(md)
+            sl = lock_time(g, cp, oinfo)
+            if sl > now:
+                if old:
+                    out["removed"].append(k)
+                    bets.pop(k)
+                checked.pop(k, None)
+                continue
+            if old:
+                bets.pop(k)
+            checked[k] = sl.isoformat(timespec="minutes")
+            p = predict_at(g, sport, mk, md, ratings.get(g["id"]), cp, fm)
+            if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
+                out["skipped"].append(k)
+                continue
+            cands.append((mk, md, cp, sl, p))
+        keep = []
+        for mk, md, cp, sl, p in sorted(cands, key=lambda c: (reliability(c[1]), c[4]["exp_clv"]), reverse=True):
+            o = PAIR.get(mk)
+            if o and any(c[0] == o and c[4]["side"] == p["side"] for c in keep):
+                continue
+            keep.append((mk, md, cp, sl, p))
+        for mk, md, cp, sl, p in keep:
+            k = f"{sport}|{g['id']}|{mk}"
+            bets[k] = dict(key=k, sport=sport, gid=g["id"], mkt=mk, cp=cp, slot=sl.isoformat(timespec="minutes"), locked_at=sl.isoformat(timespec="minutes"),
+                           side=p["side"], line=p["line"], price=p["price"], cur=p["cur"], pred=p["pred"], edge=p["exp_clv"],
+                           start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
+                           away=g["away"]["abbr"], home=g["home"]["abbr"], away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"),
+                           tv=g.get("tv"), units=C.UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None,
+                           graded_at=None, rebuilt=f"{'DraftKings opener' if cp == 'open' else 'reading'} at its lock time (Cukey wasn't running yet)")
+            out["relocked"].append(k)
+    return out
+
+
 def dedupe(bets, models):
     """Pending bets only: if a team has both a spread and a moneyline bet, keep the one from the more reliable model
     (then the bigger edge). Its look stays used up, so the dropped one never re-locks. Returns the keys dropped."""
@@ -182,6 +235,9 @@ def update(bets, games_by_id, now):
             b.update(result="void", profit=0.0, graded_at=now.isoformat(timespec="minutes"))
 
 
+INTRA_RESET = None
+
+
 def bet_day(now):
     d = now - timedelta(hours=C.DAY_RESET_HOUR)
     return d.strftime("%Y-%m-%d")
@@ -192,7 +248,7 @@ def record_intraday(bets, now):
     day = bet_day(now)
     today = [b for b in bets.values() if b["date"] == day and b["result"] != "void"]
     path = os.path.join(INTRA, f"{day}.json")
-    hist = load(path, [])
+    hist = [] if INTRA_RESET == day else load(path, [])
     vals = [(b["clv"] if b["close_final"] else b["live_clv"], b) for b in today]
     vals = [(c, b) for c, b in vals if c is not None]
     if vals:
