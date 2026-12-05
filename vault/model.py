@@ -1,0 +1,315 @@
+"""The line-movement model: predicts how far a line will move between now and the close.
+
+For every stored game it looks at the line at fixed checkpoints (at open, then 48/24/12/6/3/1 hours before tip)
+and learns, from games that have closed, how much of the move to the close was predictable from:
+  - the gap between Cukey's fair line (ratings + injuries + rest + form + weather: see fair.py) and the market:
+    sharp money pushes lines toward the right number, so a market that's off our number tends to move toward it
+  - injury news since the open, in points (a starter ruled out after the line opened moves it)
+  - how far the line has already moved (momentum), which side the book is shading with the price
+  - how big the line is, and how long until tip
+Three markets: spreads, totals and moneylines (moneylines in win-probability points, no vig).
+A ridge regression refit once a day on everything recorded so far, so the weights change as data piles up.
+Accuracy is measured walk-forward: each test day is predicted by a model trained only on earlier days.
+A call = the side to take NOW so the close is likely to be worse for everyone after you (positive CLV after vig)."""
+import math
+from datetime import timedelta
+
+import numpy as np
+
+from . import config as C, fair, news
+from .store import SNAP_KEYS
+from .util import am_dec, am_prob, devig, ncdf, nppf, parse_t
+
+MARKETS = ("spread", "total", "ml")
+NUM_CP = [c for c in C.CHECKPOINTS if c != "open"]
+_CPF = [(f"h{c}", f"{c}h before tip", f"1 when the line is read {c} hours before tip (vs. at open).") for c in NUM_CP]
+FEATURES = {
+    "spread": [("bias", "Baseline drift", "How spreads drift on average with nothing else known."),
+               ("gap", "Fair-line gap", "Cukey's fair spread minus the market's, weighted by how many games the ratings have seen. Positive weight = the market moves toward our number."),
+               ("news", "Injury news", "How much our fair spread has moved on injury reports since the line opened (points)."),
+               ("move", "Momentum", "Points the line has already moved since it opened. Positive = moves keep going; negative = they snap back."),
+               ("skew", "Price shading", "How much more the book charges on one side (no-vig probability minus 50%, x10)."),
+               ("size", "Line size", "Spread size in 10s."),
+               ("fav", "Home favorite", "1 when the home team is favored.")] + _CPF,
+    "total": [("bias", "Baseline drift", "How totals drift on average with nothing else known."),
+              ("gap", "Fair-total gap", "Cukey's fair total minus the market's, weighted by rating maturity."),
+              ("news", "Injury & weather news", "How much our fair total has moved on injuries/weather since the open (points)."),
+              ("move", "Momentum", "Points the total has already moved since it opened."),
+              ("skew", "Price shading", "Over no-vig probability minus 50%, x10."),
+              ("size", "Total level", "Total vs league average, in 10s.")] + _CPF,
+    "ml": [("bias", "Baseline drift", "How moneylines drift on average (win-probability points)."),
+           ("gap", "Fair win% gap", "Cukey's home win % minus the market's no-vig %, in points, weighted by rating maturity."),
+           ("news", "Injury news", "How much our home win % has moved on injury reports since the open."),
+           ("move", "Momentum", "Win-% points the moneyline has already moved since it opened."),
+           ("size", "Favorite size", "How far from a coin flip the market is, in 10s of %.")] + _CPF,
+}
+
+
+def bucket(hours):
+    if hours <= 1.5:
+        return 1
+    if hours <= 4.5:
+        return 3
+    if hours <= 9:
+        return 6
+    if hours <= 18:
+        return 12
+    if hours <= 36:
+        return 24
+    return 48
+
+
+def cur_of(s, mk):
+    """Market line from a snapshot row: spread/total [line, price_a, price_b]; ml [None, home, away]."""
+    if mk == "spread":
+        return [s[1], s[2], s[3]] if s[1] is not None else None
+    if mk == "total":
+        return [s[4], s[5], s[6]] if s[4] is not None else None
+    return [None, s[7], s[8]] if len(s) > 8 and s[7] is not None and s[8] is not None else None
+
+
+def norm(mk, x):
+    """Closes / openers store moneylines as [home, away]: make them [None, home, away] like everything else."""
+    if not x:
+        return None
+    if mk == "ml":
+        return [None, x[0], x[1]] if len(x) == 2 else x
+    return x
+
+
+def _line_at(g, cp):
+    """{mk: line} as of a checkpoint, plus the time it was read. 'open' = ESPN's DraftKings opener."""
+    if cp == "open":
+        o = g.get("espn_open") or {}
+        if not o and g.get("snaps"):
+            s = g["snaps"][0]
+            return {mk: cur_of(s, mk) for mk in MARKETS}, s[0]
+        return {mk: norm(mk, o.get(mk)) for mk in MARKETS}, None
+    tip = parse_t(g["start"])
+    cut = (tip - timedelta(hours=cp)).isoformat(timespec="minutes")
+    snaps = [s for s in g.get("snaps", []) if s[0] <= cut]
+    if not snaps or parse_t(g["snaps"][0][0]) > tip - timedelta(hours=cp):
+        return None, None
+    s = snaps[-1]
+    return {mk: cur_of(s, mk) for mk in MARKETS}, cut
+
+
+def _open(g, mk):
+    o = norm(mk, (g.get("espn_open") or {}).get(mk))
+    if not o:
+        for s in g.get("snaps", []):
+            o = cur_of(s, mk)
+            if o:
+                break
+    if not o:
+        return None
+    return o[0] if mk != "ml" else devig(o[1], o[2]) * 100
+
+
+def _level(mk, cur):
+    if mk == "ml":
+        return devig(cur[1], cur[2]) * 100 if cur and cur[1] is not None and cur[2] is not None else None
+    return cur[0] if cur else None
+
+
+def features(g, sport, mk, cp, cur, rating, fm, avg_total, t_iso):
+    """Feature vector for one game/market/checkpoint, given the market then and the time it was read."""
+    L = _level(mk, cur)
+    if L is None:
+        return None
+    op = _open(g, mk)
+    move = (L - op) if op is not None else 0.0
+    r = rating or {}
+    maturity = min(r.get("games", 0), 20) / 20
+    inj_then = news.inj_at(g, t_iso) if t_iso else (news.inj_first(g) or [0.0] * 4)
+    inj_open = news.inj_first(g) or [0.0] * 4
+    cp_d = [1.0 if cp == c else 0.0 for c in NUM_CP]
+    if mk == "spread":
+        m_now, m_open = fair.margin(fm, sport, g, r, inj_then), fair.margin(fm, sport, g, r, inj_open)
+        gap = ((-m_now) - L) * maturity if m_now is not None else 0.0
+        nw = (m_open - m_now) if m_now is not None and m_open is not None else 0.0    # + = home line should rise
+        q = devig(cur[1], cur[2]) if cur[1] is not None and cur[2] is not None else None
+        return [1.0, gap, nw, move, ((q - 0.5) * 10) if q is not None else 0.0, abs(L) / 10, 1.0 if L < 0 else 0.0] + cp_d
+    if mk == "total":
+        t_now, t_open = fair.total(fm, sport, g, r, inj_then), fair.total(fm, sport, g, r, inj_open)
+        gap = (t_now - L) * maturity if t_now is not None else 0.0
+        nw = (t_now - t_open) if t_now is not None and t_open is not None else 0.0
+        q = devig(cur[1], cur[2]) if cur[1] is not None and cur[2] is not None else None
+        return [1.0, gap, nw, move, ((q - 0.5) * 10) if q is not None else 0.0, ((L - avg_total) / 10) if avg_total else 0.0] + cp_d
+    p_now, p_open = fair.home_prob(fm, sport, g, r, inj_then), fair.home_prob(fm, sport, g, r, inj_open)
+    gap = (p_now * 100 - L) * maturity if p_now is not None else 0.0
+    nw = (p_now - p_open) * 100 if p_now is not None and p_open is not None else 0.0
+    return [1.0, gap, nw, move, abs(L - 50) / 10] + cp_d
+
+
+def rows_for(games, sport, mk, ratings, fm):
+    """Training rows from closed games: (date, x, y = close minus then, game, cp, market then)."""
+    totals = [g["close"]["total"][0] for g in games if (g.get("close") or {}).get("total")]
+    avg_total = sum(totals) / len(totals) if totals else None
+    out = []
+    for g in games:
+        cl = norm(mk, (g.get("close") or {}).get(mk))
+        yc = _level(mk, cl)
+        if yc is None:
+            continue
+        for cp in C.CHECKPOINTS:
+            la, t_iso = _line_at(g, cp)
+            if not la or not la.get(mk):
+                continue
+            x = features(g, sport, mk, cp, la[mk], ratings.get(g["id"]), fm, avg_total, t_iso)
+            if x is None:
+                continue
+            out.append(dict(date=g["start"][:10], x=x, y=yc - _level(mk, la[mk]), g=g, cp=cp, cur=la[mk]))
+    return out, avg_total
+
+
+def fit(rows):
+    X = np.array([r["x"] for r in rows])
+    y = np.array([r["y"] for r in rows])
+    lam = np.eye(X.shape[1]) * C.RIDGE
+    lam[0, 0] = 0.0
+    return np.linalg.solve(X.T @ X + lam, X.T @ y)
+
+
+def side_of(mk, pred):
+    """Which side gains if the line moves as predicted (spread lines are the home team's number)."""
+    if mk == "spread":
+        return "away" if pred > 0 else "home"
+    if mk == "ml":
+        return "home" if pred > 0 else "away"
+    return "over" if pred > 0 else "under"
+
+
+def clv_of(mk, sport, side, cur, close):
+    """No-vig CLV of taking `side` at `cur`, judged by the close (vig included: no move ~ -2.4%)."""
+    close, cur = norm(mk, close), norm(mk, cur)
+    if not close or close[1] is None or close[2] is None or not cur or cur[1] is None or cur[2] is None:
+        return None
+    a_side = side in ("home", "over")
+    qa = devig(close[1], close[2])
+    q_close = qa if a_side else 1 - qa
+    be = am_prob(cur[1] if a_side else cur[2])
+    if mk == "ml":
+        return q_close - be
+    sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
+    y = close[0] - cur[0]
+    if mk == "spread":
+        m = (-y) if side == "home" else y
+    else:
+        m = y if side == "over" else -y
+    return ncdf(nppf(q_close) + m / sd) - be
+
+
+def clv_ev(clv, price):
+    """Expected profit per 1u from a CLV: the close says we win with prob q = break-even + CLV."""
+    if clv is None or price is None:
+        return None
+    q = am_prob(price) + clv
+    return q * (am_dec(price) - 1) - (1 - q)
+
+
+def threshold(sport, mk):
+    if sport == "nhl" and mk == "total":
+        return C.SIGNAL_MIN_NHL_TOTAL
+    return C.SIGNAL_MIN[mk]
+
+
+def evaluate(rows, sport, mk):
+    """Walk-forward test over the last EVAL_DAYS days that have rows."""
+    days = sorted({r["date"] for r in rows})
+    test_days = days[-C.EVAL_DAYS:]
+    preds = []
+    for d in test_days:
+        train = [r for r in rows if r["date"] < d]
+        if len({r["g"]["id"] for r in train}) < C.MIN_TRAIN_GAMES:
+            continue
+        w = fit(train)
+        for r in (r for r in rows if r["date"] == d):
+            preds.append((r, float(np.dot(w, r["x"]))))
+    if not preds:
+        return None
+    tau = threshold(sport, mk)
+    err_m = [abs(r["y"] - p) for r, p in preds]
+    err_0 = [abs(r["y"]) for r, p in preds]
+    calls = [(r, p) for r, p in preds if abs(p) >= tau]
+    hits = [(math.copysign(1, p) == math.copysign(1, r["y"])) for r, p in calls if r["y"] != 0]
+    clvs, by_cp, by_day = [], {}, {}
+    for r, p in calls:
+        c = clv_of(mk, sport, side_of(mk, p), r["cur"], r["g"]["close"][mk])
+        if c is None:
+            continue
+        clvs.append(c)
+        by_cp.setdefault(str(r["cp"]), []).append(c)
+        by_day.setdefault(r["date"], []).append(c)
+    m = sum(clvs) / len(clvs) if clvs else None
+    se = (np.std(clvs, ddof=1) / math.sqrt(len(clvs))) if len(clvs) > 2 else None
+    p_real = ncdf(m / se) if (m is not None and se) else None
+    cps = {k: dict(n=len(v), clv=round(sum(v) / len(v), 4)) for k, v in by_cp.items()}
+    elig = [(k, v) for k, v in cps.items() if v["n"] >= 30]
+    sweet = max(elig, key=lambda kv: kv[1]["clv"])[0] if elig else None
+    return dict(n=len(preds), calls=len(calls), mae_model=round(float(np.mean(err_m)), 3), mae_naive=round(float(np.mean(err_0)), 3),
+                hit=round(sum(hits) / len(hits), 4) if hits else None, clv=round(m, 4) if m is not None else None,
+                clv_n=len(clvs), se=round(float(se), 4) if se else None, p=round(p_real, 4) if p_real is not None else None,
+                by_cp=cps, sweet=sweet,
+                daily=[dict(d=d, n=len(v), clv=round(sum(v) / len(v), 4)) for d, v in sorted(by_day.items())])
+
+
+def status(ev, n_games):
+    if n_games < C.MIN_TRAIN_GAMES or not ev:
+        return "Learning"
+    if not ev.get("clv_n"):
+        return "Quiet"          # trained, but it hasn't predicted any move big enough to act on
+    p = ev.get("p") or 0
+    if ev["clv_n"] < 100:
+        return "Early"
+    return "Proven" if p >= 0.95 else "High" if p >= 0.85 else "Medium" if p >= 0.6 else "Low"
+
+
+def train_sport(games, sport, ratings, fm=None):
+    out = {}
+    for mk in MARKETS:
+        if mk == "spread" and not C.SPORTS[sport]["spread"]:
+            continue
+        rows, avg_total = rows_for(games, sport, mk, ratings, fm)
+        n_games = len({r["g"]["id"] for r in rows})
+        res = dict(n_games=n_games, n_rows=len(rows), avg_total=avg_total,
+                   by_source=dict(intraday=sum(1 for r in rows if r["cp"] != "open"), open=sum(1 for r in rows if r["cp"] == "open")))
+        if n_games >= C.MIN_TRAIN_GAMES:
+            w = fit(rows)
+            res["weights"] = [round(float(v), 4) for v in w]
+            res["eval"] = evaluate(rows, sport, mk)
+        res["status"] = status(res.get("eval"), n_games)
+        out[mk] = res
+    return out
+
+
+def predict_live(g, sport, mk, model, rating, now, fm=None):
+    """Prediction for an upcoming game at its current line, or None."""
+    if not model or not model.get("weights") or not g.get("snaps"):
+        return None
+    s = g["snaps"][-1]
+    cur = cur_of(s, mk)
+    if not cur:
+        return None
+    hours = (parse_t(g["start"]) - now).total_seconds() / 3600
+    if hours <= 0:
+        return None
+    cp = "open" if len(g["snaps"]) == 1 and g.get("first_seen") == s[0] else bucket(hours)
+    x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), now.isoformat(timespec="minutes"))
+    if x is None or len(x) != len(model["weights"]):
+        return None
+    pred = float(np.dot(model["weights"], x))
+    side = side_of(mk, pred)
+    exp = None
+    if cur[1] is not None and cur[2] is not None:
+        a_side = side in ("home", "over")
+        qa = devig(cur[1], cur[2])
+        q_now = qa if a_side else 1 - qa
+        be = am_prob(cur[1] if a_side else cur[2])
+        if mk == "ml":
+            exp = q_now + abs(pred) / 100 - be
+        else:
+            sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
+            exp = ncdf(nppf(q_now) + abs(pred) / sd) - be
+    return dict(cp=cp, pred=round(pred, 2), side=side, line=cur[0], price=cur[1] if side in ("home", "over") else cur[2],
+                cur=cur, exp_clv=round(exp, 4) if exp is not None else None, hours=round(hours, 1))

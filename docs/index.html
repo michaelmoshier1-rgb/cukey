@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cukey">
+<title>Cukey</title>
+<style>
+
+:root{--bg:#000;--card:#121214;--card2:#1a1a1d;--line:#26262a;--text:#f2f2f4;--muted:#8a8a8e;
+  --gold:#ffd60a;--pink:#ffd60a;--aqua:#40e0d0;--green:#00c805;--red:#ff5000}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding-bottom:40px}
+header{padding:18px 16px 10px;display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:900px;margin:0 auto}
+.logo{margin:0;line-height:0}.logo img{display:block;height:46px;width:auto}
+.logo .a{color:var(--gold);text-shadow:0 0 10px rgba(255,214,10,.55)}.logo .b{color:var(--gold);text-shadow:0 0 10px rgba(255,214,10,.55)}
+.meta{color:var(--muted);font-size:12px;text-align:right;line-height:1.6}
+.meta b{color:var(--text);font-weight:600}
+main{padding:6px 12px 0;max-width:900px;margin:0 auto}
+.sec{color:var(--muted);font-size:11.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;margin:22px 4px 8px}
+.sec:first-child{margin-top:6px}
+details.slot{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden}
+details.slot>summary{list-style:none;cursor:pointer;padding:14px 16px;display:flex;align-items:center;gap:10px;color:var(--muted)}
+details.slot>summary::-webkit-details-marker{display:none}
+details.slot .t{font-size:16px;font-weight:700}
+details.slot .s{font-size:12px;flex:1}
+details.slot .n{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:var(--card2)}
+details.slot .chev{font-size:18px;transition:transform .15s}
+details.slot[open] .chev{transform:rotate(90deg)}
+details.slot.loaded{border-color:rgba(255,214,10,.5)}
+details.slot.loaded>summary{color:var(--gold)}
+details.slot.loaded>summary .t{text-shadow:0 0 10px rgba(255,214,10,.4)}
+details.slot.loaded .n{background:rgba(255,214,10,.14);color:var(--gold)}
+.body{padding:0 12px 12px}
+.empty{color:var(--muted);font-size:13px;padding:6px 4px 4px}
+.game{border-top:1px solid var(--line);padding:12px 2px 4px}
+.game:first-child{border-top:0;padding-top:2px}
+.gh{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-bottom:8px}
+.gh{align-items:center}.gh b{color:var(--text);font-size:14px;font-weight:700;display:inline-flex;align-items:center;gap:5px}
+.gh .lg{width:22px;height:22px;object-fit:contain}.gh .at{color:var(--muted);font-weight:500;margin:0 2px}
+.card{border-radius:12px;padding:11px 12px;margin-bottom:9px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card.gold{background:rgba(255,214,10,.05);border:1px solid rgba(255,214,10,.28)}
+.card.pink{background:rgba(255,214,10,.06);border:1px solid rgba(255,214,10,.32)}
+.ct{font-size:14px;font-weight:700;line-height:1.35}
+.ct .tm{color:var(--muted);font-weight:600;font-size:12px;margin-left:4px}
+.ct .ty{display:block;color:var(--muted);font-weight:500;font-size:12px}
+.opts{display:flex;gap:7px;flex:0 0 auto}
+.opt{min-width:86px;border-radius:10px;border:1px solid var(--line);background:var(--card2);padding:7px 8px;text-align:center}
+.opt .l{font-size:12px;color:var(--muted);font-weight:600}
+.opt .p{font-size:15px;font-weight:700;margin-top:1px}
+.opt .w{font-size:10.5px;margin-top:3px;font-weight:600}
+.gold .opt.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 14px rgba(255,214,10,.45);background:rgba(255,214,10,.08)}
+.gold .opt.on .l{color:var(--gold)}
+.pink .opt.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 14px rgba(255,214,10,.45);background:rgba(255,214,10,.08)}
+.pink .opt.on .l{color:var(--gold)}.opt .w{color:var(--aqua)}
+.err{color:var(--red);font-size:12.5px;padding:10px 4px}
+@media (max-width:520px){.card{flex-direction:column;align-items:stretch}.opts{justify-content:stretch}.opt{flex:1}}
+
+nav{display:flex;gap:8px;align-items:center;max-width:900px;margin:10px auto 0;padding:0 12px 6px}
+nav button{flex:1 1 0;min-width:0;white-space:nowrap;text-align:center;background:var(--card);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:7px 6px;font:600 13px inherit;font-family:inherit;cursor:pointer;transition:padding .15s,font-size .15s}
+nav button.on{background:#f2f2f4;color:#000;border-color:#f2f2f4;font-weight:800}
+.hero{background:var(--card);border:1px solid var(--line);transition:border-color .2s;border-radius:14px;padding:14px 14px 10px;margin:4px 0 12px}
+.hero.up{border-color:rgba(0,200,5,.45)}.hero.down{border-color:rgba(255,80,0,.45)}
+.hero .big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#hv{font-size:34px;font-weight:700;letter-spacing:-.8px;line-height:1.05;color:var(--text)!important}
+.roi{font-size:15px;font-weight:700}
+.chg{font-size:15px;font-weight:700;margin:6px 0 10px}
+.chg i{font-style:normal;margin-right:6px;font-size:13px}.chg span{color:var(--muted);font-weight:500;margin-left:4px}
+.up{color:var(--green)}.down{color:var(--red)}.flat{color:var(--muted)}
+#c1{margin:0 -4px;touch-action:pan-y}svg{display:block;width:100%;overflow:visible}svg text{fill:var(--muted);font-size:10.5px}
+.rng{display:flex;justify-content:space-between;margin-top:10px;padding:0 2px}
+.rng button{background:none;border:0;color:var(--muted);font:700 14px inherit;font-family:inherit;padding:6px 10px;border-radius:8px;cursor:pointer}
+.rng button.on{color:#000}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.kpi .k{color:var(--muted);font-size:11.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+.kpi .v{font-size:21px;font-weight:700;margin-top:3px}.kpi .s{color:var(--muted);font-size:12px;margin-top:4px;line-height:1.4}
+.kpi.gk .k{color:var(--gold)}.kpi.pk .k{color:var(--gold)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.panel h3{font-size:14px;font-weight:650;margin-bottom:6px}
+.drow{display:flex;justify-content:space-between;align-items:center;padding:10px 2px;border-bottom:1px solid var(--line);font-size:13.5px}
+.spb .spn{color:var(--muted);font-weight:600}.spb .spr{display:grid;grid-template-columns:auto 46px auto 46px auto 42px;align-items:baseline;justify-items:end;column-gap:6px;font-weight:600}.spb .spr .w{color:var(--text)}.spb .spr>b:first-child{min-width:58px;text-align:right}.spb .spr .lb{color:var(--muted);font-size:10.5px;font-weight:600;margin-left:6px}
+.drow:last-child{border-bottom:0}.drow .rec{color:var(--muted);font-size:12px;margin-left:8px}
+details.day{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:10px;overflow:hidden}
+details.day>summary{list-style:none;cursor:pointer;padding:13px 14px;display:flex;justify-content:space-between;font-weight:650;font-size:14px}
+details.day>summary::-webkit-details-marker{display:none}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{color:var(--muted);font-weight:600;text-align:right;padding:6px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{text-align:right;padding:7px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+tr:last-child td{border-bottom:0}
+td.bet{font-weight:600;text-align:left}td.bet .tm{color:var(--muted);font-weight:500;margin-left:4px}
+.src{font-size:10px;font-weight:700;border-radius:6px;padding:2px 6px;letter-spacing:.3px}
+.src.p{color:#000;background:var(--gold)}.src.o{color:#000;background:var(--gold)}
+td.edg{color:var(--aqua);font-weight:600}
+.res{font-size:11px;font-weight:700;border-radius:6px;padding:3px 7px}
+.res.win{background:rgba(0,200,5,.15);color:var(--green)}.res.loss{background:rgba(255,80,0,.15);color:var(--red)}
+.res.push,.res.void,.res.pending{background:var(--card2);color:var(--muted)}
+
+.game{border-top:0;padding:0;margin-bottom:8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 10px;border-radius:10px;margin-bottom:4px}
+.row.plain{padding:4px 2px 2px}
+.row.pink{background:rgba(255,214,10,.10);border:0}
+.row.gold{background:rgba(255,214,10,.07);border:0;margin-left:14px}
+.lab{display:inline-flex;align-items:center;gap:5px;min-width:0;font-size:13px;flex-wrap:wrap}
+.lab b{font-weight:700}.lab .at{color:var(--muted);font-size:12px}.lab .mt{color:var(--muted);font-size:11.5px;margin-left:4px}
+.lab .lg{width:18px;height:18px;object-fit:contain}
+.pills{display:inline-flex;gap:5px;margin-left:auto;flex:0 0 auto}
+.pill{display:inline-flex;align-items:baseline;gap:5px;border:1px solid var(--line);background:var(--card2);border-radius:8px;padding:4px 8px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.pill b{color:var(--text);font-size:12.5px;font-weight:700}
+.pill .w{color:var(--aqua);font-size:11px;font-weight:600}
+.pill.on.g{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 10px rgba(255,214,10,.4);background:rgba(255,214,10,.08)}.pill.on.g .pl{color:var(--gold);font-weight:600}
+.pill.on.p{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 10px rgba(255,214,10,.4);background:rgba(255,214,10,.08)}.pill.on.p .pl{color:var(--gold);font-weight:600}
+
+@media (max-width:560px){
+  .row{flex-wrap:nowrap;padding:6px 8px;gap:6px}.row.gold{margin-left:8px}
+  .lab{font-size:12px;gap:4px;flex-wrap:nowrap;overflow:hidden;white-space:nowrap}
+  .lab .mt{font-size:10.5px;margin-left:2px}.lab .sp{display:none}.lab .lg{width:16px;height:16px}
+  .lab b{overflow:hidden;text-overflow:ellipsis}
+  .pills{gap:4px}.pill{padding:3px 6px;font-size:10.5px;gap:4px}.pill b{font-size:11.5px}.pill .w{font-size:10px}
+  .pill.off.p{display:none}
+}
+
+.lab2{display:flex;flex-direction:column;gap:2px;min-width:0}
+.lab2 .top{display:inline-flex;align-items:center;gap:5px;font-size:13px;white-space:nowrap;overflow:hidden}
+.lab2 .top b{font-weight:700;overflow:hidden;text-overflow:ellipsis}.lab2 .at{color:var(--muted);font-size:12px}
+.lab2 .lg{width:18px;height:18px;object-fit:contain}
+.lab2 .sub{color:var(--muted);font-size:11px;white-space:nowrap}
+.row{flex-wrap:nowrap}
+@media (max-width:560px){.lab2 .top{font-size:12px;gap:4px}.lab2 .lg{width:16px;height:16px}.lab2 .sub{font-size:10px}.lab2 .sp{display:none}}
+.pill.on.g,.pill.on.p{border:0;box-shadow:none;background:transparent;padding:0}
+.pill.on{font-size:13px;gap:7px}.pill.on b{font-size:14px}.pill.on .w{font-size:12px}
+@media (max-width:560px){.pill.on{font-size:12px;gap:6px}.pill.on b{font-size:13px}.pill.on .w{font-size:11px}}
+tr.bl.p td{background:rgba(255,214,10,.07)}tr.bl.o td{background:rgba(255,214,10,.10)}tr.bl td{border-bottom:2px solid var(--card)}
+
+.sub2{color:var(--muted);font-size:12px;line-height:1.45;margin-bottom:8px}
+.ctv{float:right;text-align:right;line-height:1.2;font-size:18px;font-weight:700}.ctv .ev2{display:block;font-size:10.5px;font-weight:600;color:var(--muted);margin-top:3px}
+.legend2{color:var(--muted);font-size:11.5px;margin-top:8px;line-height:1.5}
+.gd{color:var(--gold)}
+.cd{margin-top:1px;font-variant-numeric:tabular-nums;font-size:11px;font-weight:700;color:var(--red);letter-spacing:.5px;text-shadow:0 0 8px rgba(255,80,0,.4)}
+details.slot .n.cdbox{color:var(--aqua);background:rgba(64,224,208,.12);font-variant-numeric:tabular-nums;letter-spacing:.4px;text-shadow:0 0 8px rgba(64,224,208,.35)}
+
+.ctv3{text-align:right;line-height:1.2;font-size:18px;font-weight:700}.ctv3 .ev3{display:block;font-size:11px;font-weight:600;margin-top:2px}
+.sub3{font-size:13px;margin:-2px 0 8px}
+#c3 svg text{fill:var(--muted);font-size:10.5px}
+.lg3{display:flex;gap:14px;justify-content:center;color:var(--muted);font-size:11.5px;margin-top:6px}.lg3 i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+tr.bl.p td.bet{color:var(--gold)}tr.bl.o td.bet{color:var(--gold)}
+.ctv3 .ev3{display:flex;align-items:center;justify-content:flex-end;gap:5px;line-height:1}.ctv3 .ev3>span{line-height:1;display:block}.ctv3 .evl{font-size:8.5px;font-weight:700;letter-spacing:.5px;color:#b8b8bc;padding-top:2px}
+.kpi.bt .rec2{font-size:16px;font-weight:700;color:var(--text);margin-top:6px}
+.kpi.bt .ln{font-size:13.5px;font-weight:700;margin-top:4px;display:flex;gap:6px;align-items:baseline}
+.kpi.bt .ln .lb{color:var(--muted);font-weight:600;font-size:12px;letter-spacing:.3px}.kpi.bt .nil{color:var(--muted)}
+.kpi.bt .pd{color:var(--muted);font-size:12px;margin-top:5px}
+#hr .rl{color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.4px}
+details.slot.loaded.none{border-color:var(--line)}details.slot.loaded.none>summary{color:var(--muted)}
+details.slot.loaded.none>summary .t{text-shadow:none}details.slot.loaded.none .n{background:var(--card2);color:var(--muted)}
+details.slot.next{border-color:rgba(64,224,208,.5)}details.slot.next>summary{color:var(--aqua)}
+details.slot.next>summary .t{text-shadow:0 0 10px rgba(64,224,208,.45)}
+tr.bl.r-win td{background:rgba(0,200,5,.13)}tr.bl.r-loss td{background:rgba(255,80,0,.13)}
+tr.bl.r-win td.bet{color:var(--green)}tr.bl.r-loss td.bet{color:var(--red)}
+.cal th,.cal td{text-align:right}.cal2{width:100%;table-layout:fixed;font-size:13px}.cal2 th,.cal2 td{white-space:nowrap;padding-left:4px;padding-right:4px}.cal2 th:first-child,.cal2 td:first-child{width:24%}.cal th:first-child,.cal td:first-child{text-align:left}
+.blt{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:12px}
+.blt th,.blt td{padding:8px 3px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blt th.l,.blt td.l{text-align:left}
+.blt th:first-child,.blt td:first-child{padding-left:14px}.blt th:last-child,.blt td:last-child{padding-right:14px}
+.blt th:nth-child(1){width:21%}.blt th:nth-child(2){width:27%}.blt th:nth-child(3){width:13%}.blt th:nth-child(4){width:12%}.blt th:nth-child(5){width:12%}.blt th:nth-child(6){width:15%}
+.blt td.bet{white-space:nowrap}.blt tr.bl td{height:34px;vertical-align:middle}.blt .tm2{display:block;font-size:10px;color:var(--muted);font-weight:500;margin-top:1px}
+.blt .tv{display:block;font-size:10px;color:var(--muted);font-weight:500;margin-top:1px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.blt tr.bl td:last-child{position:relative}
+.blt tr.bl td:last-child::before{content:'';position:absolute;top:0;bottom:0;right:0;left:6px;border-radius:5px 0 0 5px;background:rgba(255,214,10,.07)}
+.blt tr.bl.r-win td:last-child::before{background:rgba(0,200,5,.10)}.blt tr.bl.r-loss td:last-child::before{background:rgba(255,80,0,.10)}
+.blt tr.bl td:last-child>span.u{position:relative;font-weight:700}
+.blt tr.bl td:last-child,.blt th:last-child{padding-right:6px}
+.stk{position:absolute;top:12px;right:14px;display:flex;align-items:center;gap:3px;font-weight:800;font-size:16px;line-height:1}
+html{background:#000}
+body{--gl:0,160,25;background:linear-gradient(to bottom,rgba(var(--gl),.36) 0,rgba(var(--gl),.26) 50px,rgba(var(--gl),.14) 100px,rgba(var(--gl),.05) 125px,rgba(0,0,0,0) 142px) no-repeat,#000;background-size:100% 142px,auto}
+body[data-glow=down]{--gl:220,50,0}body[data-glow=gold]{--gl:210,170,0}
+details.day.dup{border-color:var(--green)}details.day.ddn{border-color:var(--red)}details.day.dpend{border-color:var(--gold)}
+
+.dayh{color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;margin:10px 2px 6px}
+.g{border-radius:10px;margin-bottom:4px}
+.g>.row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;cursor:pointer}
+.g.sig>.row{background:rgba(255,214,10,.07)}
+.pill .mv{font-size:11px;font-weight:700}
+.pill.sg{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 10px rgba(255,214,10,.35);background:rgba(255,214,10,.08);color:var(--gold)}
+.pill.sg b{color:var(--gold)}.pill.sg .w{color:var(--aqua);font-weight:600}
+.pill.gr{font-weight:700}
+.gx{padding:4px 10px 10px}.gx svg text{fill:var(--muted);font-size:10px}
+.gx .leg{display:flex;gap:14px;color:var(--muted);font-size:11px;margin-top:4px}.gx .leg i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.gx .info{color:var(--muted);font-size:11.5px;line-height:1.5;margin-top:6px}.gx .info b{color:var(--text)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 12px}
+.chip{background:var(--card);color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 13px;font:600 12.5px inherit;font-family:inherit;cursor:pointer}
+.chip.on{background:rgba(255,214,10,.12);color:var(--gold);border-color:rgba(255,214,10,.6)}
+.stat{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;border-radius:6px;padding:3px 8px}
+.st-Learning,.st-Quiet{background:var(--card2);color:var(--muted)}.st-Early{background:rgba(96,165,250,.14);color:var(--blue)}
+.st-Low{background:rgba(255,80,0,.14);color:var(--red)}.st-Medium{background:rgba(64,224,208,.13);color:var(--aqua)}
+.st-High{background:rgba(0,200,5,.14);color:var(--green)}.st-Proven{background:rgba(255,214,10,.16);color:var(--gold)}
+.wrow{display:grid;grid-template-columns:120px 1fr 54px;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.wrow:last-child{border-bottom:0}.wrow .nm{font-weight:600}.wrow .bar{height:8px;background:var(--card2);border-radius:4px;position:relative}
+.wrow .bar i{position:absolute;top:0;height:8px;border-radius:4px}.wrow .val{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.wrow .ds{grid-column:1 / -1;color:var(--muted);font-size:11.5px;line-height:1.45;margin-top:-2px}
+.how p{color:var(--muted);font-size:12.5px;line-height:1.6;margin-bottom:8px}.how p b{color:var(--text)}
+.dl a{color:var(--aqua);text-decoration:none;font-weight:600;font-size:12.5px}
+  .g>.row{padding:6px 8px;gap:6px}.lab2 .top{font-size:12px;gap:4px}.lab2 .lg{width:16px;height:16px}.lab2 .sub{font-size:10px}
+  .wrow{grid-template-columns:96px 1fr 48px}
+.g>.row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;cursor:pointer;margin-bottom:0}
+.mtab{margin:8px 0 12px}
+@media (max-width:560px){.wrow{grid-template-columns:96px 1fr 48px}.pill.hide-m{display:none}}
+.flat{color:var(--muted)}.gd{color:var(--gold)}
+.ctv .ev{display:block;font-size:10.5px;font-weight:600;color:var(--muted);margin-top:3px}
+.spr b.w{white-space:nowrap}
+
+.tt td,.tt th{white-space:nowrap}.tt{table-layout:auto;width:max-content;min-width:100%}.tt th{width:auto!important}.tt th:first-child,.tt td:first-child{padding-left:4px}.tt td,.tt th{padding:8px 6px}.tt .lg{width:16px;height:16px;vertical-align:-3px;margin-right:5px}
+
+</style>
+</head>
+<body>
+<header>
+  <h1 class="logo"><img src="data:image/png;base64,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" alt="logo"></h1>
+  <div class="meta" id="meta">Loading…</div>
+</header>
+<nav id="tabs"><button data-t="slip">Plays</button><button data-t="log">Bet Log</button><button data-t="res">Results</button><button data-t="model">Model</button></nav>
+<main id="main"></main>
+<script>
+// Cukey: reads its own data.json (refreshed every 15 min) and lays every locked bet out by lock time.
+const REPO = 'michaelmoshier1-rgb/cukey';
+const SRC = ['data.json', `https://raw.githubusercontent.com/${REPO}/main/docs/data.json`];
+let D_ = null, D = null;            // D_ = data, D = alias used by the model/lines code
+const DAY_RESET_HOUR = 4;
+const SPORT_KEYS = ['nfl', 'ncaaf', 'nba', 'ncaab', 'nhl'];
+const SPORT_LABEL = {nfl: 'NFL', ncaaf: 'NCAAF', nba: 'NBA', ncaab: 'NCAAB', nhl: 'NHL'};
+const OPEN = new Set(), OPENG = new Set();
+let OPENED = false;
+const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let TAB = (() => { try { return localStorage.getItem('ck_tab') || 'slip'; } catch (e) { return 'slip'; } })();
+let MT = (() => { try { return localStorage.getItem('ck_mt') || 'model'; } catch (e) { return 'model'; } })();
+let MS = (() => { try { return localStorage.getItem('ck_ms') || 'ncaab'; } catch (e) { return 'ncaab'; } })();
+let MM = (() => { try { return localStorage.getItem('ck_mm') || 'spread'; } catch (e) { return 'spread'; } })();
+let RNG = (() => { try { return localStorage.getItem('ck_rng') || '1D'; } catch (e) { return '1D'; } })();
+const RANGES = [['1D', 'Today'], ['1W', 'Past week'], ['1M', 'Past month'], ['3M', 'Past 3 months'], ['YTD', 'Year to date'], ['ALL', 'All time']];
+
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (s, n) => { const d = new Date(s + 'T12:00'); d.setDate(d.getDate() + n); return ymd(d); };
+const tm = iso => iso ? new Date(iso).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
+const hm = d => d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const dayName = s => new Date(s + 'T12:00').toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'});
+const fmtOdds = o => o == null ? '—' : (o > 0 ? '+' + o : '' + o);
+const fmtLine = l => l == null ? '—' : (l === 0 ? 'PK' : (l > 0 ? '+' + l : '' + l));
+const pct = (v, d = 1) => v == null ? '—' : (v * 100).toFixed(d) + '%';
+const spct = (v, d = 2) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v * 100).toFixed(d) + '%';
+const sgn = (x, d = 2) => x == null ? '—' : Math.abs(Number(x)).toFixed(d);   // no +/-: green/red shows the sign
+const sgnP = (x, d = 2) => x == null ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(Number(x)).toFixed(d);
+const cv = (x, d = 2, suf = '') => x == null ? '—' : `<span class="${cls(x)}">${sgn(x, d)}${suf}</span>`;
+const cls = x => x == null || Math.abs(x) < 5e-4 ? '' : x > 0 ? 'up' : 'down';
+const GRADED = r => ['win', 'loss', 'push'].includes(r);
+const rec = s => `${s.w}-${s.l}${s.p ? '-' + s.p : ''}`;
+const lbl = k => SPORT_LABEL[k] || k.toUpperCase();
+const logo = u => u ? `<img class="lg" src="${u}" alt="" loading="lazy" onerror="this.remove()">` : '';
+const betDay = now => now.getHours() < DAY_RESET_HOUR ? addDays(ymd(now), -1) : ymd(now);
+const smoothLine = (pts, x, y) => smoothTV(pts.map(p => [p.ms, p.avg * 100]), x, y);
+
+async function getJ() {
+  for (const u of SRC) { try { const r = await fetch(u + '?t=' + Date.now(), {cache: 'no-store'}); if (r.ok) return await r.json(); } catch (e) {} }
+  return null;
+}
+
+// ---- bets (Bet Log / Results / Plays all read these) ----
+function betText(b) {
+  return b.mkt === 'spread' ? `${b.side === 'home' ? b.home : b.away} ${fmtLine(b.side === 'home' ? b.line : -b.line)}`
+    : b.mkt === 'ml' ? `${b.side === 'home' ? b.home : b.away} ML` : `${b.side === 'over' ? 'O' : 'U'} ${b.line}`;
+}
+function combined() {
+  return ((D_ && D_.bets) || []).map(b => ({...b, src: 'o', start_et: b.start, text: betText(b),
+    tag: `${lbl(b.sport)}${b.mkt === 'total' ? ' total' : b.mkt === 'ml' ? ' ML' : ''} · ${b.game}`, live: {clv: b.live_clv}}));
+}
+
+// ---- lock times: every bet locks at its sport's lock time before tip (15-min grid) ----
+const slotKey = iso => iso.slice(0, 16);
+const slotTime = k => new Date(k + ':00' + (k.length === 16 ? '' : ''));
+function inDay(t, D) { const a = new Date(D + `T${pad(DAY_RESET_HOUR)}:00`), b = new Date(addDays(D, 1) + `T${pad(DAY_RESET_HOUR)}:00`); return t >= a && t < b; }
+function daySlots(D) {
+  const m = new Map();
+  const add = (k, sp) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(lbl(sp)); };
+  ((D_ && D_.bets) || []).forEach(b => add(slotKey(b.slot), b.sport));
+  ((D_ && D_.planned) || []).forEach(p => Object.keys(p.sports).forEach(sp => add(slotKey(p.slot), sp)));
+  return [...m.entries()].map(([k, w]) => ({key: k, who: [...w]})).filter(s => inDay(new Date(s.key), D)).sort((a, b) => a.key.localeCompare(b.key));
+}
+function nextBetDate(now) {
+  const ks = ((D_ && D_.planned) || []).map(p => new Date(slotKey(p.slot))).filter(t => t > now).sort((a, b) => a - b);
+  return ks[0] || null;
+}
+function nextBetTime(now) {
+  const t = nextBetDate(now);
+  if (!t) return '—';
+  const same = ymd(t) === ymd(now), tom = ymd(t) === addDays(ymd(now), 1);
+  return `${hm(t)} ${same ? 'today' : tom ? 'tomorrow' : dayName(ymd(t))}`;
+}
+function plannedGames(k) { const p = ((D_ && D_.planned) || []).find(p => slotKey(p.slot) === k); return p ? p.games : 0; }
+
+function betPills(b) {
+  const mk = b.mkt === 'spread';
+  const lab = betText(b);
+  return `<span class="pill on p"><span class="pl">${lab}</span><b>${fmtOdds(b.price)}</b><span class="w">${spct(b.edge, 1)}</span></span>`;
+}
+function slotBody(items) {
+  const games = new Map();
+  items.forEach(b => { const k = b.sport + '|' + b.gid; if (!games.has(k)) games.set(k, []); games.get(k).push(b); });
+  return [...games.values()].sort((a, b) => a[0].start.localeCompare(b[0].start)).map(bs => {
+    const f = bs[0];
+    const mu = `${logo(f.away_logo)}<b>${f.away}</b><span class="at">@</span>${logo(f.home_logo)}<b>${f.home}</b>`;
+    const meta = `<span class="sub"><span class="sp">${lbl(f.sport)} · </span>${dayName(ymd(new Date(f.start)))} · ${tm(f.start)}</span>`;
+    return `<div class="game"><div class="row pink"><span class="lab2"><span class="top">${mu}</span>${meta}</span><span class="pills">${bs.map(betPills).join('')}</span></div></div>`;
+  }).join('');
+}
+function slotHTML(s, items, now) {
+  const t = slotTime(s.key), loaded = now >= t, id = s.key, nb = nextBetDate(now), isNext = nb && +nb === +t;
+  const Dd = betDay(now), td = betDay(t), when = td === Dd ? 'today' : td === addDays(Dd, -1) ? 'yesterday' : td === addDays(Dd, 1) ? 'tomorrow' : dayName(td);
+  const n = items.length, pg = plannedGames(s.key);
+  return `<details class="slot ${loaded ? (n ? 'loaded' : 'loaded none') : isNext ? 'next' : ''}" data-id="${id}" ${OPEN.has(id) ? 'open' : ''}>
+    <summary><span class="t">${hm(t)}</span><span class="s">${when} · ${s.who.join(' · ')}</span>
+      ${!loaded && isNext ? '<span class="n cdbox cdt"></span>' : `<span class="n">${loaded ? n + ' bet' + (n === 1 ? '' : 's') : 'waiting'}</span>`}<span class="chev">›</span></summary>
+    <div class="body">${loaded ? (n ? slotBody(items) : '<div class="empty">No bets at this time: no game here moved enough to beat the close.</div>')
+      : `<div class="empty">Bets lock at ${hm(t)}${pg ? ` · ${pg} game${pg === 1 ? '' : 's'} to check` : ''}.</div>`}</div></details>`;
+}
+
+function render() {
+  if (!D_) return;
+  const now = new Date(), Dd = betDay(now);
+  { const ts = summ(combined().filter(b => b.date === Dd)), tg = ts.w + ts.l + ts.p;   // page glow follows today's units
+    document.body.dataset.glow = !tg ? 'gold' : ts.u > 0.0001 ? 'up' : ts.u < -0.0001 ? 'down' : 'gold'; }
+  document.getElementById('meta').innerHTML = `Updated <b>${tm(D_.updated)}</b><br>Next bets <b>${nextBetTime(now)}</b>`;
+  tickCountdown();
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === TAB));
+  const m = document.getElementById('main');
+  if (TAB === 'res') return renderResults(m, Dd);
+  if (TAB === 'log') return renderLog(m, Dd);
+  if (TAB === 'model') return renderModel(m);
+  const all = (D_.bets || []), bySlot = k => all.filter(b => slotKey(b.slot) === k);
+  const slots = daySlots(Dd).concat(daySlots(addDays(Dd, 1))).map(s => ({s, it: bySlot(s.key)}));
+  const ran = slots.filter(o => now >= slotTime(o.s.key)), ahead = slots.filter(o => now < slotTime(o.s.key)).sort((a, b) => slotTime(a.s.key) - slotTime(b.s.key)).slice(0, 1);
+  let h = `<div style="height:8px"></div>` + ran.map(o => slotHTML(o.s, o.it, now)).join('');
+  if (ahead.length) h += `<div class="sec" style="margin-top:${ran.length ? 34 : 4}px">Up next</div>` + ahead.map(o => slotHTML(o.s, o.it, now)).join('');
+  if (!ran.length && !ahead.length) h += `<div class="panel"><div class="empty">No lock times scheduled yet. They appear once a sport's model is trained and games are on the board.</div></div>`;
+  h += clvTodayPanel();
+  m.innerHTML = h;
+  drawClvTodayCombined(Dd);
+  tickCountdown();
+  m.querySelectorAll('details.slot').forEach(d => d.addEventListener('toggle', () => d.open ? OPEN.add(d.dataset.id) : OPEN.delete(d.dataset.id)));
+}
+
+function tickCountdown() {
+  const els = document.querySelectorAll('.cdt');
+  if (!els.length) return;
+  const now = new Date(), t = nextBetDate(now);
+  if (!t) { els.forEach(e => e.textContent = ''); return; }
+  let sec = Math.max(0, Math.floor((t - now) / 1000));
+  const d = Math.floor(sec / 86400); sec %= 86400;
+  const h = Math.floor(sec / 3600), mi = Math.floor(sec % 3600 / 60), s2 = sec % 60;
+  const txt = (d ? d + 'd ' : '') + `${pad(h)}:${pad(mi)}:${pad(s2)}`;
+  els.forEach(e => e.textContent = txt);
+  if (t - now < 1000) setTimeout(() => { render(); setTimeout(load, 90 * 1000); }, 1200);
+}
+setInterval(tickCountdown, 1000);
+
+function combinedClvToday(Dd) {
+  const c = (D_ && D_.clv_today) || {};
+  if (c.date !== Dd) return [];
+  return (c.points || []).map(p => ({ms: new Date(p.t).getTime(), avg: p.avg, xp: p.xp, n: p.n, final: p.final})).sort((a, b) => a.ms - b.ms);
+}
+
+// ---- Model tab: sub-tabs ----
+function renderModel(m) {
+  const subs = [['model', 'Model'], ['fair', 'Fair line'], ['teams', 'Teams'], ['lines', 'Lines'], ['signals', 'Signals'], ['data', 'Data']];
+  m.innerHTML = `<div class="chips mtab">${subs.map(([k, l]) => `<button class="chip ${k === MT ? 'on' : ''}" data-mt="${k}">${l}</button>`).join('')}</div><div id="msub"></div>`;
+  m.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { MT = b.dataset.mt; keep('ck_mt', MT); renderModel(m); });
+  const sub = document.getElementById('msub');
+  if (MT === 'lines') return renderLines(sub);
+  if (MT === 'signals') return renderSignals(sub);
+  if (MT === 'data') return renderData(sub);
+  if (MT === 'fair') return renderFair(sub);
+  if (MT === 'teams') return renderTeams(sub);
+  renderModelCore(sub);
+}
+
+function smoothPath(P) {   // rounded spline through every real point
+  if (P.length < 3) return P.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+  const n = P.length, K = 0.4, f = v => v.toFixed(1), m = [];
+  for (let i = 0; i < n; i++) { const a = P[Math.max(i - 1, 0)], b = P[Math.min(i + 1, n - 1)];
+    m[i] = (b[1] - a[1]) / ((b[0] - a[0]) || 1e-9);
+    if (i > 0 && i < n - 1 && (P[i][1] - P[i - 1][1]) * (P[i + 1][1] - P[i][1]) <= 0) m[i] *= .35; }   // soften peaks/valleys
+  let s = `M${f(P[0][0])},${f(P[0][1])}`;
+  for (let i = 0; i < n - 1; i++) { const [x0, y0] = P[i], [x1, y1] = P[i + 1], dx = (x1 - x0) * K;
+    s += `C${f(x0 + dx)},${f(y0 + m[i] * dx)} ${f(x1 - dx)},${f(y1 - m[i + 1] * dx)} ${f(x1)},${f(y1)}`; }
+  return s;
+}
+function smoothVals(v, sg) {   // light Gaussian smoothing for display; first and last values stay exact
+  const n = v.length; if (n < 4) return v.slice();
+  const r = Math.ceil(sg * 3);
+  const sm = v.map((_, i) => { let a = 0, w = 0; for (let j = i - r; j <= i + r; j++) { const k = Math.max(0, Math.min(n - 1, j)), q = Math.exp(-((j - i) ** 2) / (2 * sg * sg)); a += v[k] * q; w += q; } return a / w; });
+  const d0 = v[0] - sm[0], d1 = v[n - 1] - sm[n - 1];
+  return sm.map((s, i) => s + d0 + (d1 - d0) * i / (n - 1));
+}
+function smoothTV(tv, x, y) {   // [[time, value]...] -> resample onto an even time grid, smooth, draw: no hitches at data points
+  if (tv.length < 3) return smoothPath(tv.map(p => [x(p[0]), y(p[1])]));
+  const N = 160, t0 = tv[0][0], t1 = tv[tv.length - 1][0], grid = [];
+  for (let i = 0, j = 0; i < N; i++) {
+    const t = t0 + (t1 - t0) * i / (N - 1);
+    while (j < tv.length - 2 && tv[j + 1][0] < t) j++;
+    const a = tv[j], b = tv[j + 1], f = b[0] > a[0] ? Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))) : 0;
+    grid.push([t, a[1] + (b[1] - a[1]) * f]);
+  }
+  const sv = smoothVals(grid.map(g => g[1]), N / 40);   // about the same smoothing as the 1D Results chart
+  return grid.map((g, i) => `${i ? 'L' : 'M'}${x(g[0]).toFixed(1)},${y(sv[i]).toFixed(1)}`).join('');
+}
+function drawPL(all, D, T) {
+  const el = document.getElementById('c1'), hv = document.getElementById('hv'), hc = document.getElementById('hc'), hr_ = document.getElementById('hr');
+  const ev = all.filter(b => GRADED(b.result) && b.graded_at).map(b => ({t: new Date(b.graded_at).getTime(), u: b.profit || 0, r: b.result === 'push' ? 0 : (b.units || 1)})).sort((a, b) => a.t - b.t);
+  const now = Date.now(), DAY = 864e5, mid = new Date(D + 'T' + pad(DAY_RESET_HOUR) + ':00').getTime();
+  const locks = all.map(b => b.locked_at).filter(Boolean).map(s => new Date(s).getTime());
+  const first = Math.min(ev.length ? ev[0].t : now, locks.length ? Math.min(...locks) : now);
+  const start = {'1D': mid, '1W': now - 7 * DAY, '1M': now - 30 * DAY, '3M': now - 91 * DAY,
+    'YTD': new Date(D.slice(0, 4) + '-01-01T00:00').getTime(), 'ALL': Math.min(first, now - DAY)}[RNG];
+  const base = ev.filter(e => e.t < start).reduce((a, e) => a + e.u, 0), inR = ev.filter(e => e.t >= start && e.t <= now);
+  const pts = [{v: base, t: start}]; let cur = base; inR.forEach(e => { cur += e.u; pts.push({v: cur, t: e.t}); });
+  const N = Math.max(pts.length - 1, 1), col = cur - base >= -1e-9 ? 'var(--green)' : 'var(--red)';
+  const riskTo = k => inR.slice(0, k).reduce((a, e) => a + e.r, 0);
+  const setHead = (chg, risk) => { hv.textContent = sgnP(chg) + 'u'; hv.className = cls(chg) || ''; const roi = risk ? chg / risk : null;
+    hr_.className = 'roi'; hr_.style.color = 'var(--text)'; hr_.innerHTML = roi == null ? '' : '<span class="rl">ROI</span> ' + cv(roi * 100, 1, '%'); };
+  const tc = Math.abs(T.u) < 5e-4 ? 'flat' : T.u > 0 ? 'up' : 'down';
+  hc.className = 'chg ' + tc; hc.innerHTML = `<i>${tc === 'down' ? '▼' : '▲'}</i>${sgnP(T.u)}u (${rec(T)}) <span>Today</span>`;
+  setHead(cur - base, riskTo(inR.length));
+  document.querySelectorAll('.rng button').forEach(b => { b.style.background = b.dataset.r === RNG ? col : ''; });
+  const hb = document.querySelector('.hero'); if (hb) hb.className = 'hero ' + (cur - base >= -1e-9 ? 'up' : 'down');
+  const W = el.clientWidth || 600, H = 230, Pd = 6;
+  let lo = Math.min(base, ...pts.map(p => p.v)), hi = Math.max(base, ...pts.map(p => p.v));
+  const pd = Math.max((hi - lo) * .15, .5); lo -= pd; hi += pd;
+  const x = i => Pd + (W - 2 * Pd) * (pts.length < 2 ? 1 : i / N), y = v => Pd + (H - 2 * Pd) * (1 - (v - lo) / (hi - lo));
+  let g = `<line x1="0" x2="${W}" y1="${y(base).toFixed(1)}" y2="${y(base).toFixed(1)}" stroke="#8a8a8a" stroke-width="1.6" stroke-dasharray="1.5 7" stroke-linecap="round"/>`;
+  const sv = (() => { const v = pts.map(p => p.v), n = v.length; if (n < 3) return v;   // display smoothing: Gaussian, ends pinned to real values
+    const SM = {'1D': [.5, 20], '1W': [.8, 16], '1M': [1.1, 12], '3M': [1.4, 10], 'YTD': [1.7, 8], 'ALL': [2, 7]}[RNG] || [.9, 14], sg = Math.max(SM[0], (n - 1) / SM[1]), r = Math.ceil(sg * 3);   // longer range = smoother
+    const sm = v.map((_, i) => { let a = 0, w = 0; for (let j = i - r; j <= i + r; j++) { const k = Math.max(0, Math.min(n - 1, j)), q = Math.exp(-((j - i) ** 2) / (2 * sg * sg)); a += v[k] * q; w += q; } return a / w; });
+    const d0 = v[0] - sm[0], d1 = v[n - 1] - sm[n - 1]; return sm.map((s, i) => s + d0 + (d1 - d0) * i / (n - 1)); })();
+  const SP = smoothPath(sv.map((v, i) => [x(i), y(v)]));
+  { const fc = cur - base >= -1e-9 ? '#00c805' : '#ff5000', top = Math.min(...sv.map(v => y(v)));
+    g += `<defs><linearGradient id="plg" gradientUnits="userSpaceOnUse" x1="0" y1="${top.toFixed(1)}" x2="0" y2="${H}"><stop offset="0" stop-color="${fc}" stop-opacity=".32"/><stop offset="1" stop-color="${fc}" stop-opacity="0"/></linearGradient></defs>`;
+    g += `<path d="${SP}L${x(pts.length - 1).toFixed(1)},${H}L${x(0).toFixed(1)},${H}Z" fill="url(#plg)" stroke="none"/>`; }
+  g += `<path d="${SP}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>`;
+  g += `<circle cx="${x(pts.length - 1).toFixed(1)}" cy="${y(cur).toFixed(1)}" r="5" fill="${col}"/>`;
+  if (!inR.length) g += `<text x="${W / 2}" y="${y(base) - 12}" text-anchor="middle">No bets graded ${RNG === '1D' ? 'yet today' : 'in this range'}</text>`;
+  g += `<line id="xh" y1="0" y2="${H}" stroke="#777" opacity="0"/><circle id="dd" r="5" fill="${col}" stroke="#000" stroke-width="2" opacity="0"/><rect id="hit" x="0" y="0" width="${W}" height="${H}" fill="transparent"/>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Combined profit and loss">${g}</svg>`;
+  const svg = el.querySelector('svg'), xh = svg.querySelector('#xh'), dd = svg.querySelector('#dd');
+  const mv = e => { if (!inR.length) return; const r = svg.getBoundingClientRect(), px = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) * W / r.width;
+    const k = Math.max(0, Math.min(N, Math.round((px - Pd) / (W - 2 * Pd) * N))), p = pts[k];
+    xh.setAttribute('x1', x(k)); xh.setAttribute('x2', x(k)); xh.setAttribute('opacity', 1); dd.setAttribute('cx', x(k)); dd.setAttribute('cy', y(sv[k])); dd.setAttribute('opacity', 1);
+    setHead(p.v - base, riskTo(k)); };
+  const out = () => { xh.setAttribute('opacity', 0); dd.setAttribute('opacity', 0); setHead(cur - base, riskTo(inR.length)); };
+  const hit = svg.querySelector('#hit');
+  hit.addEventListener('mousemove', mv); hit.addEventListener('touchstart', mv, {passive: true}); hit.addEventListener('touchmove', mv, {passive: true});
+  hit.addEventListener('mouseleave', out); hit.addEventListener('touchend', out);
+}
+function dayStreak(all) {   // consecutive finished days all up (>0) or all down (<0); unfinished days skipped
+  const days = [...new Set(all.map(b => b.date))].sort().reverse();
+  let n = 0, dir = 0;
+  for (const d of days) {
+    const bs = all.filter(b => b.date === d);
+    if (bs.some(b => b.result === 'pending')) continue;
+    const g = bs.filter(b => GRADED(b.result));
+    if (!g.length) continue;
+    const u = g.reduce((a, b) => a + (b.profit || 0), 0), sg = u > 0.0001 ? 1 : u < -0.0001 ? -1 : 0;
+    if (!sg) break;
+    if (!dir) dir = sg;
+    if (sg !== dir) break;
+    n++;
+  }
+  return n >= 2 ? {n, dir} : null;
+}
+function streakBadge(st) {
+  if (!st) return '';
+  const hot = st.dir > 0, c = hot ? '#ff9f0a' : '#64d2ff';
+  const ico = hot
+    ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="${c}"><path d="M12 2c.6 3.2-1 5.2-2.6 7C7.8 10.8 6 12.7 6 15.5 6 19.1 8.7 22 12 22s6-2.9 6-6.5c0-2.4-1.1-4.2-2.3-5.6-.2 1.5-.9 2.6-2 3.2.4-3.6-.6-7.6-1.7-11.1zm0 18c-1.7 0-3-1.4-3-3.1 0-1.4.9-2.3 1.8-3.2.5-.5 1-1 1.3-1.7.8 1.1 2.9 2.6 2.9 4.9 0 1.7-1.3 3.1-3 3.1z"/></svg>`
+    : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2.5L15 4M9 20l3-2.5 3 2.5M4.3 10.3l3.7.7-1.2 3.6M19.7 13.7l-3.7-.7 1.2-3.6M4.3 13.7L8 13l-1.2-3.6M19.7 10.3L16 11l1.2 3.6"/></svg>`;
+  return `<div class="stk" style="color:${c}">${ico}<span>${st.n}</span></div>`;
+}
+function boardTile(k, S, x, st) {
+  const pc = v => v == null ? '<span class="nil">—</span>' : `<span class="${cls(v)}">${Math.abs(v * 100).toFixed(1)}%</span>`;
+  return `<div class="kpi bt ${x}" style="position:relative">${streakBadge(st)}<div class="k">${k}</div><div class="v ${cls(S.u)}">${sgnP(S.u)}u</div>
+    <div class="rec2">${rec(S)}</div>
+    <div class="ln"><span class="lb">ROI</span>${pc(S.roi)}</div>
+    <div class="ln"><span class="lb">CLV</span>${pc(S.clv)}</div>
+    ${S.pending ? `<div class="pd">${S.pending} pending</div>` : ''}</div>`;
+}
+function renderLog(m, D) {
+  const all = combined(), days = [...new Set(all.map(b => b.date))].sort().reverse();
+  let h = '<div style="height:8px"></div>';
+  // bet log
+  h += days.map(d => {
+    const bs = all.filter(b => b.date === d).sort((a, b) => (a.start_et || '').localeCompare(b.start_et || '') || a.src.localeCompare(b.src));
+    const s = summ(bs), g = s.w + s.l + s.p;
+    const dc = !g ? 'dpend' : s.u > 0.0001 ? 'dup' : s.u < -0.0001 ? 'ddn' : '';
+    return `<details class="day ${dc}" ${d === D ? 'open' : ''}><summary><span>${dayName(d)}</span><span class="${g ? cls(s.u) : ''}" style="${g ? '' : 'color:var(--muted)'}">${g ? rec(s) + ' · ' + sgnP(s.u) + 'u' : ''}${s.pending ? `<span style="color:var(--muted)">${g ? ' · ' : ''}${s.pending} pending</span>` : ''}</span></summary>
+      <table class="blt"><tr><th class="l">Tip</th><th class="l">Bet</th><th>Price</th><th>Edge</th><th>CLV</th><th>Units</th></tr>
+      ${bs.map(b => `<tr class="bl ${b.src} r-${b.result}"><td class="l">${tm(b.start_et)}<span class="tv">${b.tv && b.tv.length ? b.tv[0] : '&nbsp;'}</span></td>
+        <td class="bet l">${b.text}<span class="tm2">${b.tag || ''}</span></td><td>${fmtOdds(b.price)}</td><td class="edg">${(b.edge * 100).toFixed(1)}%</td>
+        ${(() => { const c = b.clv != null ? b.clv : (b.live && b.live.clv != null ? b.live.clv : null);
+          return `<td class="${c == null ? '' : cls(c)}">${c == null ? '—' : sgn(c * 100, 1) + '%'}</td>`; })()}
+        <td class="${GRADED(b.result) ? cls(b.profit) : ''}"><span class="u" style="${GRADED(b.result) ? '' : 'color:var(--muted);margin-right:9px'}">${GRADED(b.result) ? sgnP(b.profit) : '—'}</span></td></tr>`).join('')}
+      </table></details>`; }).join('');
+  m.innerHTML = h || '';
+  if (!days.length) m.innerHTML = '<div class="panel"><div class="empty">No bets yet.</div></div>';
+}
+function renderResults(m, D) {
+  const all = combined(), S = summ(all), T = summ(all.filter(b => b.date === D));
+    let h = `<div class="hero"><div class="big"><span id="hv"></span><span class="roi" id="hr"></span></div>
+    <div class="chg" id="hc"></div><div id="c1"></div>
+    <div class="rng">${RANGES.map(r => `<button data-r="${r[0]}" class="${r[0] === RNG ? 'on' : ''}">${r[0]}</button>`).join('')}</div></div>
+  <div class="kpis">
+    ${boardTile('All time', S, '', dayStreak(all))}
+    ${boardTile('Today', T, '')}
+
+  </div>`;
+  // results by sport
+  const pcS = v => v == null ? '<span class="nil">—</span>' : `<span class="${cls(v)}">${Math.abs(v * 100).toFixed(1)}%</span>`;
+  h += `<div class="panel spb">` + SPORT_KEYS.map((k, i) => ({k, i, s: summ(all.filter(b => b.sport === k))})).sort((a, b) => b.s.u - a.s.u || a.i - b.i).map(({k, s}) => { const g = s.w + s.l + s.p;   // most units on top
+    return `<div class="drow"><span class="spn">${SPORT_LABEL[k]}</span><span class="spr"><b class="${g ? cls(s.u) : ''}">${g ? sgnP(s.u) + 'u' : '0.00u'}</b><b class="w">${rec(s)}</b><span class="lb">ROI</span>${pcS(s.roi)}<span class="lb">CLV</span>${pcS(s.clv)}</span></div>`; }).join('') + `</div>`;
+  // daily P&L
+  const days = [...new Set(all.map(b => b.date))].sort().reverse();
+  h += `<div class="panel"><h3>Daily P&L</h3>` + (days.length ? days.map(d => { const s = summ(all.filter(b => b.date === d)), g = s.w + s.l + s.p;
+    return `<div class="drow"><span>${dayName(d)}<span class="rec">${rec(s)}${s.pending ? ' · ' + s.pending + ' pending' : ''}</span></span><b class="${g ? cls(s.u) : ''}">${g ? sgnP(s.u) + 'u' : '<span style="color:var(--muted);font-weight:500">pending</span>'}</b></div>`; }).join('')
+    : '<div class="empty">No bets yet.</div>') + `</div>`;
+  m.innerHTML = h;
+  m.querySelectorAll('.rng button').forEach(b => b.onclick = () => { RNG = b.dataset.r; try { localStorage.setItem('bs_rng', RNG); } catch (e) {} renderResults(m, D); });
+  drawPL(all, D, T);
+}
+function summ(bs) {
+  const g = bs.filter(b => GRADED(b.result)), w = g.filter(b => b.result === 'win').length, l = g.filter(b => b.result === 'loss').length,
+    p = g.filter(b => b.result === 'push').length, u = g.reduce((a, b) => a + (b.profit || 0), 0),
+    risk = g.filter(b => b.result !== 'push').reduce((a, b) => a + (b.units || 1), 0),
+    clv = bs.filter(b => b.clv != null && (b.src === 'p' || b.close_final)).map(b => b.clv);
+  return {w, l, p, u, roi: risk ? u / risk : null, pending: bs.filter(b => b.result === 'pending').length,
+    clv: clv.length ? clv.reduce((a, b) => a + b, 0) / clv.length : null, clvn: clv.length, n: bs.length};
+}
+function kpi(k, v, sub, c = '', x = '') { return `<div class="kpi ${x}"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${sub || ''}</div></div>`; }
+function clvTodayPanel() {
+  return `<div class="panel" id="p3" style="margin-top:28px">
+    <h3 style="display:flex;justify-content:space-between;align-items:flex-start">Today's CLV <span id="ctv" class="ctv3"></span></h3>
+    <div class="sub3" id="cts" style="display:none"></div><div id="c3"></div></div>`;
+}
+function drawClvTodayCombined(D) {
+  const el = document.getElementById('c3'); if (!el) return;
+  const P_ = combinedClvToday(D), tv = document.getElementById('ctv'), ts = document.getElementById('cts');
+  if (!P_.length) { el.innerHTML = `<div class="empty" style="padding:18px 0;text-align:center">Starts once today's bets have a price to compare against.</div>`; tv.textContent = ''; ts.textContent = ''; return; }
+  const last = P_[P_.length - 1], col = v => v >= 0 ? 'var(--green)' : 'var(--red)';
+  const setV = p => { tv.innerHTML = `<span style="color:${col(p.avg)}">${sgn(p.avg * 100, 2)}%</span>${p.xp == null ? '' : `<span class="ev3"><span class="evl">EXP PROFIT</span><span style="color:${col(p.xp)}">${sgnP(p.xp, 2)}u</span></span>`}`;
+    ts.innerHTML = `<span style="color:${col(p.avg)}">${new Date(p.ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})} · ${p.n} bets · ${p.final} closed</span>`; };
+  const SO = [], SP = [];
+  const W = el.clientWidth || 600, H = 160, L = 40, R = 10, T = 10, B = 22;
+  const m = Math.max(0.5, ...P_.concat(SO, SP).map(p => Math.abs(p.avg * 100))) * 1.15;
+  const t0 = Math.min(P_[0].ms, ...SO.concat(SP).map(p => p.ms)), t1 = Math.max(last.ms, t0 + 36e5);
+  const x = t => L + (W - L - R) * (t - t0) / (t1 - t0), y = v => T + (H - T - B) * (1 - (v + m) / (2 * m));
+  const step = m > 3 ? Math.ceil(m / 2) : m > 1.5 ? 1 : 0.5;
+  let g = [step, -step].filter(v => Math.abs(v) <= m).map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#2a2a2a"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${v > 0 ? '+' : ''}${v}%</text>`).join('');
+  g += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#8a8a8a" stroke-width="1.4" stroke-dasharray="1.5 6" stroke-linecap="round"/><text x="${L - 6}" y="${y(0) + 3.5}" text-anchor="end">0%</text>`;
+  const line = (pts, stroke, w, op) => pts.length ? `<path d="${smoothLine(pts, x, y)}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-opacity="${op}" stroke-linejoin="round"/>` +
+    `<circle cx="${x(pts[pts.length - 1].ms).toFixed(1)}" cy="${y(pts[pts.length - 1].avg * 100).toFixed(1)}" r="3" fill="${stroke}" fill-opacity="${op}"/>` : '';
+
+  g += `<path d="${smoothLine(P_, x, y)}" fill="none" stroke="${col(last.avg)}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+  g += `<circle cx="${x(last.ms).toFixed(1)}" cy="${y(last.avg * 100).toFixed(1)}" r="4.5" fill="${col(last.avg)}"/>`;
+  const hm = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  g += `<text x="${L}" y="${H - 6}">${hm(t0)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${hm(t1)}</text>`;
+  g += `<line id="cxh" y1="${T}" y2="${H - B}" stroke="#777" opacity="0"/><circle id="cdd" r="4.5" stroke="#000" stroke-width="2" opacity="0"/><rect id="chit" x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent"/>`;
+  const lastOf = a => { if (!a.length) return '—'; const v = a[a.length - 1].avg * 100;   // legend: color shows the sign
+    return `<span class="${cls(v)}">${Math.abs(v).toFixed(2)}%</span>`; };
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Today's CLV">${g}</svg>`;
+
+  setV(last);
+  const svg = el.querySelector('svg'), xh = svg.querySelector('#cxh'), dd = svg.querySelector('#cdd');
+  const mv = e => { const r = svg.getBoundingClientRect(), px = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) * W / r.width;
+    let b = P_[0]; P_.forEach(p => { if (Math.abs(x(p.ms) - px) < Math.abs(x(b.ms) - px)) b = p; });
+    xh.setAttribute('x1', x(b.ms)); xh.setAttribute('x2', x(b.ms)); xh.setAttribute('opacity', 1);
+    dd.setAttribute('cx', x(b.ms)); dd.setAttribute('cy', y(b.avg * 100)); dd.setAttribute('fill', col(b.avg)); dd.setAttribute('opacity', 1); setV(b); };
+  const out = () => { xh.setAttribute('opacity', 0); dd.setAttribute('opacity', 0); setV(last); };
+  const hit = svg.querySelector('#chit');
+  hit.addEventListener('mousemove', mv); hit.addEventListener('touchstart', mv, {passive: true}); hit.addEventListener('touchmove', mv, {passive: true});
+  hit.addEventListener('mouseleave', out); hit.addEventListener('touchend', out);
+}
+function mv(a, b) { if (a == null || b == null || a === b) return ''; const d = b - a; return `<span class="mv ${d > 0 ? 'up' : 'down'}">${d > 0 ? '▲' : '▼'}${Math.abs(d)}</span>`; }
+function gameRow(sp, g) {
+  const o = g.open || {}, c = g.cur || {}, cl = g.close || {};
+  const now = g.state === 'pre' ? c : cl;
+  const os = (o.spread || [])[0], ns = ((now || {}).spread || [])[0], ot = (o.total || [])[0], nt = ((now || {}).total || [])[0];
+  const sp1 = D.sports.find(s => s.key === sp) || {};
+  const pr = g.preds || {}, sigs = Object.entries(pr).filter(([mk, p]) => p.exp_clv != null && p.exp_clv > 0);
+  let pills = '';
+  if (sp1.spread && (os != null || ns != null)) pills += `<span class="pill">${g.home.abbr} <b>${fmtLine(ns ?? os)}</b>${mv(os, ns)}</span>`;
+  if (ot != null || nt != null) pills += `<span class="pill ${sigs.length ? 'hide-m' : ''}">O/U <b>${nt ?? ot}</b>${mv(ot, nt)}</span>`;
+  sigs.forEach(([mk, p]) => {
+    const side = mk === 'spread' ? (p.side === 'home' ? `${g.home.abbr} ${fmtLine(ns)}` : `${g.away.abbr} ${fmtLine(ns == null ? null : -ns)}`)
+      : mk === 'ml' ? `${p.side === 'home' ? g.home.abbr : g.away.abbr} ML` : `${p.side === 'over' ? 'O' : 'U'} ${nt}`;
+    pills += `<span class="pill sg">⚡ <b>${side}</b><span class="w">${spct(p.exp_clv, 1)}</span></span>`;
+  });
+  if (g.grades && g.result && g.result.hs != null) {
+    pills = `<span class="pill gr">${g.away.abbr} ${g.result.as} - ${g.result.hs} ${g.home.abbr}</span>` + pills;
+  }
+  const when = g.state === 'pre' ? tm(g.start) : g.state === 'final' ? 'Final' : g.state === 'live' ? `<span class="down">● ${g.detail || 'Live'}</span>` : (g.detail || '');
+  const moves = (g.hist || []).length;
+  return `<div class="g ${sigs.length ? 'sig' : ''}" data-g="${sp}|${g.id}"><div class="row">
+    <span class="lab2"><span class="top">${logo(g.away.logo)}<b>${g.away.abbr}</b><span class="at">@</span>${logo(g.home.logo)}<b>${g.home.abbr}</b></span>
+      <span class="sub">${when} · ${moves} reading${moves === 1 ? '' : 's'}${o.spread || o.total ? '' : ' · no line yet'}</span></span>
+    <span class="pills">${pills}</span></div>${OPENG.has(sp + '|' + g.id) ? gameDetail(sp, g) : ''}</div>`;
+}
+function gameDetail(sp, g) {
+  const H = (g.hist || []).map(h => ({t: new Date(h[0]).getTime(), s: h[1], o: h[2]}));
+  const o = g.open || {};
+  let chart = '<div class="empty">No 15-minute readings yet.</div>';
+  if (H.length) {
+    const tip = new Date(g.start).getTime(), t0 = H[0].t, t1 = Math.max(Math.min(tip, Date.now()), t0 + 36e5);
+    const W = 600, Hh = 120, L = 34, R = 34, T = 8, B = 18;
+    const x = t => L + (W - L - R) * (t - t0) / (t1 - t0);
+    const ser = (k, col, side) => {
+      const v = H.map(h => h[k]).filter(z => z != null); if (!v.length) return '';
+      const lo = Math.min(...v) - .5, hi = Math.max(...v) + .5, y = z => T + (Hh - T - B) * (1 - (z - lo) / (hi - lo));
+      const pts = H.filter(h => h[k] != null); let d = '';
+      pts.forEach((p, i) => { const X = x(p.t).toFixed(1), Y = y(p[k]).toFixed(1); d += i ? `H${X}V${Y}` : `M${X},${Y}`; });
+      d += `H${x(t1).toFixed(1)}`;
+      return `<path d="${d}" fill="none" stroke="${col}" stroke-width="2"/>` +
+        `<text x="${side === 'l' ? L - 4 : W - R + 4}" y="${y(hi - .5) + 3}" text-anchor="${side === 'l' ? 'end' : 'start'}" style="fill:${col}">${side === 'l' ? fmtLine(hi - .5) : hi - .5}</text>` +
+        `<text x="${side === 'l' ? L - 4 : W - R + 4}" y="${y(lo + .5) + 3}" text-anchor="${side === 'l' ? 'end' : 'start'}" style="fill:${col}">${side === 'l' ? fmtLine(lo + .5) : lo + .5}</text>`;
+    };
+    chart = `<svg viewBox="0 0 ${W} ${Hh}" height="${Hh}">${ser('s', 'var(--gold)', 'l')}${ser('o', 'var(--aqua)', 'r')}
+      <text x="${L}" y="${Hh - 3}">${tm(new Date(t0).toISOString())}</text><text x="${W - R}" y="${Hh - 3}" text-anchor="end">${t1 >= tip ? 'tip' : 'now'}</text></svg>
+      <div class="leg"><span><i style="background:var(--gold)"></i>${g.home.abbr} spread</span><span><i style="background:var(--aqua)"></i>Total</span></div>`;
+  }
+  const r = g.rating, c = g.cur || g.close || {}, cl = g.close;
+  const ln = k => { const v = (o[k] || []); const n = (c[k] || []); return `${k === 'spread' ? fmtLine(v[0]) : v[0] ?? '—'} → ${k === 'spread' ? fmtLine(n[0]) : n[0] ?? '—'}`; };
+  let info = `<b>Open → ${g.state === 'pre' ? 'now' : 'close'}:</b> ${g.home.abbr} ${ln('spread')} · total ${ln('total')} · ML ${fmtOdds((o.ml || [])[0])}/${fmtOdds((o.ml || [])[1])} → ${fmtOdds((c.ml || [])[0])}/${fmtOdds((c.ml || [])[1])}`;
+  const f = g.fair;
+  if (f) info += `<br><b>Cukey fair line:</b> <span class="gd">${g.home.abbr} ${fmtLine(f.line)} · total ${f.total ?? '—'} · ${g.home.abbr} ${f.p == null ? '—' : Math.round(f.p * 100) + '%'} (${fmtOdds((f.ml || [])[0])}/${fmtOdds((f.ml || [])[1])})</span>`;
+  if (r) info += `<br><b>Ratings:</b> ${r.eff_line != null ? `efficiency ${g.home.abbr} ${fmtLine(Math.round(r.eff_line * 2) / 2)}, tempo ${r.tempo} · ` : ''}points ${g.home.abbr} ${fmtLine(Math.round((r.line || 0) * 2) / 2)} · Elo ${fmtLine(Math.round((r.elo_line || 0) * 2) / 2)}${r.form ? ` · form ${r.form > 0 ? g.home.abbr : g.away.abbr} +${Math.abs(r.form).toFixed(1)}` : ''}${r.b2b_h ? ` · ${g.home.abbr} on a back-to-back` : ''}${r.b2b_a ? ` · ${g.away.abbr} on a back-to-back` : ''} <span style="color:var(--muted)">(${r.games} games known)</span>`;
+  const inj = g.inj || {}, il = k => (inj[k] || []).map(p => `${p[0]}${p[1] ? ' ' + p[1] : ''} <span class="down">${p[2]}</span>`).join(', ');
+  if ((inj.home || []).length || (inj.away || []).length) info += `<br><b>Injuries:</b> ${(inj.away || []).length ? `${g.away.abbr}: ${il('away')}` : ''}${(inj.home || []).length && (inj.away || []).length ? ' · ' : ''}${(inj.home || []).length ? `${g.home.abbr}: ${il('home')}` : ''}`;
+  if (g.weather && (g.weather.temp != null || g.weather.wind != null) && !g.weather.indoor) info += `<br><b>Weather:</b> ${g.weather.temp != null ? Math.round(g.weather.temp) + '°' : ''}${g.weather.wind != null ? ' · wind ' + Math.round(g.weather.wind) + ' mph' : ''}`;
+  Object.entries(g.preds || {}).forEach(([mk, p]) => {
+    info += `<br><b>Model (${MKL[mk]}):</b> expects ${mk === 'ml' ? `${g.home.abbr}'s win % to ${p.pred > 0 ? 'rise' : 'fall'} ${Math.abs(p.pred)} pts` : `the line to move ${p.pred > 0 ? 'up' : 'down'} ${Math.abs(p.pred)}`} by the close → ${p.side} now, expected CLV ${spct(p.exp_clv, 1)} <span style="color:var(--muted)">(${p.cp === 'open' ? 'at open' : p.cp + 'h before tip'})</span>`;
+  });
+  if (g.grades) info += `<br><b>Graded at the close:</b> spread ${g.grades.spread || '—'} · total ${g.grades.total || '—'} · ML ${g.grades.ml}`;
+  return `<div class="gx">${chart}<div class="info">${info}</div></div>`;
+}
+function renderLines(m) {
+  const now = new Date(), today = ymd(now);
+  let h = '<div style="height:8px"></div>';
+  const soon = k => (D.lines[k] || []).filter(g => { const t = new Date(g.start) - now; return t > -3 * 36e5 && t < 24 * 36e5; }).length;
+  let firstSoon = D.sports.findIndex(x => soon(x.key));
+  if (firstSoon < 0) firstSoon = D.sports.findIndex(x => (D.lines[x.key] || []).length);
+  D.sports.forEach((s, i) => {
+    const rows = (D.lines[s.key] || []);
+    const pre = rows.filter(g => g.state === 'pre'), sig = rows.filter(g => Object.values(g.preds || {}).some(p => p.exp_clv > 0));
+    const id = 'sp-' + s.key;
+    if (!OPENED && i === firstSoon) OPEN.add(id);
+    const byDay = {};
+    rows.forEach(g => { const d = ymd(new Date(g.start)); (byDay[d] = byDay[d] || []).push(g); });
+    const body = rows.length ? Object.keys(byDay).sort().map(d => `<div class="dayh">${d === today ? 'Today' : dayName(d)}</div>` + byDay[d].map(g => gameRow(s.key, g)).join('')).join('')
+      : '<div class="empty">No games on the board.</div>';
+    h += `<details class="slot ${sig.length ? 'loaded' : ''}" data-id="${id}" ${OPEN.has(id) ? 'open' : ''}>
+      <summary><span class="t">${s.label}</span><span class="s">${rows.length} games · ${pre.length} upcoming${sig.length ? ` · ${sig.length} signal${sig.length === 1 ? '' : 's'}` : ''}</span>
+      <span class="n">${(D.coverage[s.key] || {}).readings || 0}</span><span class="chev">›</span></summary><div class="body">${body}</div></details>`;
+  });
+  h += `<div class="legend2">Lines are DraftKings (via ESPN), read every 15 minutes from the moment they open. ▲▼ = move since the open. ⚡ gold = the model expects the line to move against this side by the close (expected CLV after vig). Tap a game for its full line history.</div>`;
+  m.innerHTML = h;
+  OPENED = true;
+  m.querySelectorAll('details.slot').forEach(d => d.addEventListener('toggle', () => d.open ? OPEN.add(d.dataset.id) : OPEN.delete(d.dataset.id)));
+  m.querySelectorAll('.g>.row').forEach(r => r.addEventListener('click', () => { const k = r.parentElement.dataset.g; OPENG.has(k) ? OPENG.delete(k) : OPENG.add(k); renderLines(m); }));
+}
+
+// ================= Signals =================
+function renderSignals(m) {
+  const S = D.signals || [], closed = S.filter(s => s.clv != null), graded = S.filter(s => ['win', 'loss', 'push'].includes(s.result));
+  const avg = closed.length ? closed.reduce((a, s) => a + s.clv, 0) / closed.length : null, beat = closed.filter(s => s.clv > 0).length;
+  const prof = s => s.result === 'win' ? (s.price > 0 ? s.price / 100 : 100 / -s.price) : s.result === 'loss' ? -1 : 0;
+  const u = graded.reduce((a, s) => a + prof(s), 0), w = graded.filter(s => s.result === 'win').length, l = graded.filter(s => s.result === 'loss').length;
+  let h = `<div class="kpis" style="margin-top:8px">
+    <div class="kpi gk"><div class="k">CLV (after vig)</div><div class="v ${cls(avg)}">${spct(avg)}</div><div class="s">beat close ${closed.length ? pct(beat / closed.length, 0) : '—'} · ${closed.length} closed</div></div>
+    <div class="kpi"><div class="k">Record (1u paper)</div><div class="v ${cls(u)}">${u >= 0 ? '+' : '−'}${Math.abs(u).toFixed(2)}u</div><div class="s">${w}-${l} · ${S.length - closed.length} still open</div></div></div>
+    <div class="legend2" style="margin:-4px 2px 12px">Every call the model makes is logged the first time a game enters a checkpoint (open, 48, 24, 12, 6, 3, 1h before tip), at that moment's line and price, then scored against the close. No-move CLV is about −2.4% (the vig): anything above 0 beat the market. Last 30 days.</div>`;
+  const days = {};
+  S.forEach(s => { const d = ymd(new Date(s.start)); (days[d] = days[d] || []).push(s); });
+  const ks = Object.keys(days).sort().reverse();
+  if (!ks.length) h += '<div class="empty">No signals yet. They start once a sport\'s model has learned from enough closed games.</div>';
+  ks.forEach((d, i) => {
+    const bs = days[d].sort((a, b) => a.start.localeCompare(b.start)), c = bs.filter(s => s.clv != null);
+    const a = c.length ? c.reduce((x, s) => x + s.clv, 0) / c.length : null;
+    h += `<details class="day" ${i === 0 ? 'open' : ''}><summary><span>${dayName(d)}</span><span class="${cls(a)}">${bs.length} · CLV ${spct(a, 1)}</span></summary><div class="scroll"><table>
+      <tr><th>Tip</th><th class="l">Bet</th><th>When</th><th>Exp</th><th>CLV</th><th>Result</th></tr>
+      ${bs.map(s => { const bet = s.mkt === 'spread' ? `${s.side === 'home' ? s.home : s.away} ${fmtLine(s.side === 'home' ? s.line : -s.line)}` : s.mkt === 'ml' ? `${s.side === 'home' ? s.home : s.away} ML ${fmtOdds(s.price)}` : `${s.side === 'over' ? 'Over' : 'Under'} ${s.line}`;
+        return `<tr><td>${tm(s.start)}</td><td class="bet">${lbl(s.sport)} ${bet} (${fmtOdds(s.price)})<span class="tm">${s.game}</span></td><td>${s.cp === 'open' ? 'open' : s.cp + 'h'}</td>
+        <td class="edg">${spct(s.exp_clv, 1)}</td><td class="${cls(s.clv)}">${spct(s.clv, 1)}</td><td><span class="res ${s.result || 'pending'}">${(s.result || 'pending').toUpperCase()}</span></td></tr>`; }).join('')}
+      </table></div></details>`;
+  });
+  m.innerHTML = h;
+}
+
+// ================= Model =================
+const MKL = {spread: 'spread', total: 'total', ml: 'moneyline'}, MKL2 = {spread: 'Spreads', total: 'Totals', ml: 'Moneylines'};
+function renderModelCore(m) {
+  const sports = D.sports.filter(s => D.models[s.key]);
+  if (!sports.find(s => s.key === MS)) MS = (sports[0] || {}).key;
+  const md = (D.models[MS] || {}), mks = Object.keys(md).filter(k => md[k] && md[k].status);
+  if (!mks.includes(MM)) MM = mks[0] || 'total';
+  const M = md[MM] || {}, E = M.eval || {}, F = (D.features || {})[MM] || [];
+  let h = `<div class="chips" style="margin-top:8px">${sports.map(s => `<button class="chip ${s.key === MS ? 'on' : ''}" data-s="${s.key}">${s.label}</button>`).join('')}</div>
+    <div class="chips">${mks.map(k => `<button class="chip ${k === MM ? 'on' : ''}" data-m="${k}">${MKL2[k]}</button>`).join('')}</div>`;
+  const st = M.status || 'Learning';
+  const stTxt = {Learning: `Still collecting: needs ${D.min_train} closed games to start (has ${M.n_games || 0}).`,
+    Quiet: 'Trained, but it hasn\'t seen moves big enough to call. Usually a sign the market here is hard to beat early.',
+    Early: 'Making calls, but fewer than 100 have closed: too few to trust yet.',
+    Low: 'Its calls have NOT been beating the close after vig. Treat as unproven.',
+    Medium: 'Leaning positive: more likely than not it beats the close after vig, but not proven.',
+    High: 'Strong: its calls have beaten the close after vig with 85%+ confidence.',
+    Proven: 'Proven: 95%+ confidence its calls beat the close after vig.'}[st];
+  h += `<div class="panel"><h3><span>${lbl(MS)} ${MKL2[MM].toLowerCase()} <span class="stat st-${st}">${st}</span></span>
+      <span class="ctv"><span class="${E.p == null ? 'flat' : E.p >= .95 ? 'gd' : E.p >= .5 ? 'up' : 'down'}">${E.p == null ? '—' : Math.round(E.p * 100) + '%'}</span><span class="ev">confidence edge is real</span></span></h3>
+      <div class="sub2">${stTxt}</div>
+      <div class="kpis" style="margin:8px 0 0">
+        <div class="kpi"><div class="k">Test CLV</div><div class="v ${cls(E.clv)}">${spct(E.clv)}</div><div class="s">${E.clv_n || 0} calls · after vig</div></div>
+        <div class="kpi"><div class="k">Direction right</div><div class="v">${pct(E.hit, 0)}</div><div class="s">when it calls a move</div></div>
+        <div class="kpi"><div class="k">Move error</div><div class="v">${E.mae_model ?? '—'}</div><div class="s">pts vs ${E.mae_naive ?? '—'} guessing "no move"</div></div>
+        <div class="kpi"><div class="k">Learned from</div><div class="v">${(M.n_games || 0).toLocaleString()}</div><div class="s">games · ${(M.by_source || {}).intraday || 0} 15-min + ${(M.by_source || {}).open || 0} open rows</div></div>
+      </div></div>`;
+  h += `<div class="panel"><h3>Confidence over time <span class="ctv" id="cfv"></span></h3><div class="sub2">After each daily refit: the chance the model's true CLV (after vig) is above zero, from its walk-forward test. 95% = proven.</div><div id="mc1"></div></div>`;
+  h += `<div class="panel"><h3>When to bet <span class="ctv">${E.sweet ? `<span class="gd">${E.sweet === 'open' ? 'At open' : E.sweet + 'h before'}</span><span class="ev">current sweet spot</span>` : '<span class="flat">—</span><span class="ev">needs 30+ calls per time</span>'}</span></h3>
+      <div class="sub2">Average CLV (after vig) of the model's calls by when the line was read. The best time per sport is where it beats the close by the most. The dotted line is −2.4% = betting with no edge.</div><div id="mc2"></div></div>`;
+  h += `<div class="panel"><h3>Accuracy over time</h3><div class="sub2"><span class="gd">Gold</span> = the model's average miss on the move to the close (${MM === 'ml' ? 'win-% points' : 'points'}). <span style="color:var(--muted)">Gray</span> = guessing "no move". Gold under gray = the model is learning something real.</div><div id="mc3"></div></div>`;
+  h += `<div class="panel"><h3>What the model weighs</h3><div class="sub2">Current weights (points of predicted line move per unit). Gold bars push the line up, aqua push it down. These are refit every morning on everything stored, so they shift as data piles up.</div><div id="mw"></div></div>`;
+  h += `<div class="panel"><h3>How the weights are changing</h3><div class="sub2">Each line is one factor's weight after every daily refit. Flat lines = the model has settled; drifting lines = it's still learning.</div><div id="mc4"></div><div class="legend2" id="mc4l"></div></div>`;
+  h += `<div class="panel how"><h3>How it works</h3>
+    <p><b>1. Record everything.</b> Every 15 minutes it reads DraftKings' spread, total and moneyline for every NFL, NCAAF, NBA, NCAAB and NHL game, from the moment a line opens until tip, plus every team's injury report. Any change is saved with the time. The last reading before tip is the close; the final score grades every line, and the box score records possessions, yards per play, shots and who actually played.</p>
+    <p><b>2. Rate the teams.</b> Four ratings, rebuilt every run walking forward through the season so no game sees its own result: <b>efficiency</b> (KenPom-style adjusted points per 100 possessions and tempo for hoops, yards per play for football, shots for hockey), <b>points</b> offense/defense, <b>Elo</b>, and <b>recent form</b>. Plus rest days and back-to-backs. See the Teams tab.</p>
+    <p><b>3. Price every game.</b> The fair-line model learns what each of those is worth in points, along with home edge and who's out (a full-time starter, the starting QB or the starting goalie), from every finished game. That gives Cukey its own spread, total and win % (Fair line tab).</p>
+    <p><b>4. Learn how lines move.</b> At each checkpoint (open, 48, 24, 12, 6, 3, 1 hours before tip) it asks: how far did the line still move by the close? The main input is the gap between Cukey's fair line and the market: sharp money pushes lines toward the right number. Injury news since the open, momentum, price shading, line size and time to tip go in too. Spreads and totals in points, moneylines in win-% points. Refit every morning.</p>
+    <p><b>5. Test honestly.</b> Everything is walk-forward: each test day is predicted by a model trained only on days before it. The score that matters is CLV after vig (no move ≈ −2.4%).</p>
+    <p><b>6. Find the timing.</b> It measures which checkpoint gives the best CLV per sport and market: that's when Cukey locks bets.</p>
+    <p><b>7. Bet only when it's earned.</b> A market locks bets only once its test CLV is positive with real confidence (Medium or better). Then each game gets one look at the sweet spot: if the model expects the line to move against a side (0.5 pts spreads/totals, 0.1 goals NHL totals, 1.5 win-% moneylines) with expected CLV of +0.5% or better after vig, it locks.</p></div>`;
+  m.innerHTML = h;
+  m.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { MS = b.dataset.s; keep('ck_ms', MS); renderModelCore(m); });
+  m.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { MM = b.dataset.m; keep('ck_mm', MM); renderModelCore(m); });
+  const hist = (D.history || []).filter(x => x.sport === MS && x.mkt === MM).sort((a, b) => a.date.localeCompare(b.date));
+  drawLine('mc1', hist.map(x => ({d: x.date, v: x.p})), {lo: 0, hi: 1, ref: [.5, .95], fmt: v => Math.round(v * 100) + '%', col: v => v >= .95 ? 'var(--gold)' : v >= .5 ? 'var(--green)' : 'var(--red)', val: 'cfv'});
+  drawCp('mc2', E.by_cp || {}, E.sweet);
+  drawMulti('mc3', hist, [['mae_model', 'var(--gold)'], ['mae_naive', '#8a8a8e']], v => v.toFixed(2));
+  drawWeights('mw', M.weights, F);
+  const names = F.map(f => f.name), top = (M.weights || []).map((w, i) => [i, Math.abs(w)]).filter(([i]) => i > 0 && i < 6).sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]);
+  const cols = ['var(--gold)', 'var(--aqua)', 'var(--blue)', '#e879f9'];
+  drawMulti('mc4', hist.map(x => Object.fromEntries(top.map((i, j) => ['w' + j, x.weights ? x.weights[i] : null]).concat([['date', x.date]]))), top.map((i, j) => ['w' + j, cols[j]]), v => v.toFixed(2));
+  document.getElementById('mc4l').innerHTML = top.map((i, j) => `<span style="color:${cols[j]};margin-right:12px">● ${names[i]}</span>`).join('');
+}
+function noData(id, msg) { document.getElementById(id).innerHTML = `<div class="empty" style="padding:16px 0;text-align:center">${msg}</div>`; }
+function drawLine(id, P, o) {
+  P = P.filter(p => p.v != null);
+  if (!P.length) return noData(id, 'Fills in after the model\'s first walk-forward test.');
+  const W = 600, H = 160, L = 40, R = 10, T = 10, B = 20, n = P.length;
+  const x = i => L + (W - L - R) * (n === 1 ? 1 : i / (n - 1)), y = v => T + (H - T - B) * (1 - (v - o.lo) / (o.hi - o.lo));
+  let g = (o.ref || []).map(r => `<line x1="${L}" x2="${W - R}" y1="${y(r)}" y2="${y(r)}" stroke="${r === .95 ? 'var(--gold)' : '#8a8a8a'}" stroke-opacity=".5" stroke-dasharray="3 5"/><text x="${L - 6}" y="${y(r) + 3.5}" text-anchor="end">${o.fmt(r)}</text>`).join('');
+  const last = P[n - 1];
+  g += `<path d="${P.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join('')}" fill="none" stroke="${o.col(last.v)}" stroke-width="2.2"/><circle cx="${x(n - 1)}" cy="${y(last.v)}" r="4.5" fill="${o.col(last.v)}"/>`;
+  g += `<text x="${L}" y="${H - 4}">${dayName(P[0].d)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${dayName(last.d)}</text>`;
+  document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;
+  if (o.val) document.getElementById(o.val).innerHTML = `<span style="color:${o.col(last.v)}">${o.fmt(last.v)}</span><span class="ev">${n} refit${n === 1 ? '' : 's'}</span>`;
+}
+function drawMulti(id, rows, series, fmt) {
+  const pts = series.map(([k, c]) => ({c, v: rows.map((r, i) => [i, r[k]]).filter(p => p[1] != null)}));
+  const all = pts.flatMap(s => s.v.map(p => p[1]));
+  if (!all.length) return noData(id, 'Fills in after a few daily refits.');
+  const W = 600, H = 150, L = 40, R = 10, T = 10, B = 20, n = Math.max(rows.length, 1);
+  let lo = Math.min(...all), hi = Math.max(...all); if (hi - lo < 1e-6) { lo -= .5; hi += .5; } const pd = (hi - lo) * .1; lo -= pd; hi += pd;
+  const x = i => L + (W - L - R) * (n === 1 ? 1 : i / (n - 1)), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  let g = [hi - pd, (hi + lo) / 2, lo + pd].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#2a2a2a"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${fmt(v)}</text>`).join('');
+  if (lo < 0 && hi > 0) g += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#8a8a8a" stroke-dasharray="1.5 6"/>`;
+  pts.forEach(s => { if (!s.v.length) return; g += `<path d="${s.v.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('')}" fill="none" stroke="${s.c}" stroke-width="2"/><circle cx="${x(s.v[s.v.length - 1][0])}" cy="${y(s.v[s.v.length - 1][1])}" r="3.5" fill="${s.c}"/>`; });
+  if (rows.length && rows[0].date) g += `<text x="${L}" y="${H - 4}">${dayName(rows[0].date)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${dayName(rows[rows.length - 1].date)}</text>`;
+  document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;
+}
+function drawCp(id, cps, sweet) {
+  const order = (D.checkpoints || []).filter(k => cps[k]);
+  if (!order.length) return noData(id, 'Needs closed calls at each time of day: fills in as 15-minute data builds up.');
+  const W = 600, H = 170, L = 40, R = 10, T = 14, B = 34, vals = order.map(k => cps[k].clv);
+  const m = Math.max(.03, ...vals.map(Math.abs)) * 1.15, y = v => T + (H - T - B) * (1 - (v + m) / (2 * m));
+  const slot = (W - L - R) / order.length, bw = Math.min(46, slot * .6);
+  let g = [m * .66, 0, -m * .66].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? '#555' : '#2a2a2a'}"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${v === 0 ? '0%' : spct(v, 1)}</text>`).join('');
+  g += `<line x1="${L}" x2="${W - R}" y1="${y(-.0238)}" y2="${y(-.0238)}" stroke="#8a8a8a" stroke-dasharray="2 5"/>`;
+  order.forEach((k, i) => {
+    const v = cps[k].clv, cx = L + slot * (i + .5), top = Math.min(y(0), y(v)), hh = Math.max(2, Math.abs(y(v) - y(0)));
+    const col = k === sweet ? 'var(--gold)' : v >= 0 ? 'var(--green)' : 'var(--red)';
+    g += `<rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${hh}" rx="4" fill="${col}" fill-opacity="${k === sweet ? 1 : .8}"/>`;
+    g += `<text x="${cx}" y="${v >= 0 ? top - 4 : top + hh + 11}" text-anchor="middle" style="fill:${col};font-weight:700">${spct(v, 1)}</text>`;
+    g += `<text x="${cx}" y="${H - 18}" text-anchor="middle">${k === 'open' ? 'open' : k + 'h'}</text><text x="${cx}" y="${H - 5}" text-anchor="middle">${cps[k].n}</text>`;
+  });
+  document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;
+}
+function drawWeights(id, w, F) {
+  if (!w) return noData(id, `No weights yet: the model starts after ${D.min_train} closed games.`);
+  const mx = Math.max(...w.map(Math.abs), .01);
+  document.getElementById(id).innerHTML = w.map((v, i) => {
+    const f = F[i] || {name: 'f' + i, desc: ''}, wd = Math.abs(v) / mx * 50;
+    return `<div class="wrow"><span class="nm">${f.name}</span><span class="bar"><i style="left:${v >= 0 ? 50 : 50 - wd}%;width:${wd}%;background:${v >= 0 ? 'var(--gold)' : 'var(--aqua)'}"></i><i style="left:50%;width:1px;background:#555"></i></span>
+      <span class="val ${v >= 0 ? 'gd' : ''}" style="${v < 0 ? 'color:var(--aqua)' : ''}">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}</span><span class="ds">${f.desc}</span></div>`;
+  }).join('');
+}
+
+// ================= Data =================
+function renderData(m) {
+  let h = '<div style="height:8px"></div>';
+  D.sports.forEach(s => {
+    const c = D.coverage[s.key] || {}, r = (D.report || {})[s.key] || {};
+    h += `<div class="panel"><h3><span>${s.label}</span><span class="ctv" style="font-size:13px"><span class="${r.error ? 'down' : 'up'}">${r.error ? 'fetch error' : '● recording'}</span><span class="ev">${r.games ?? 0} games in window · ${r.moves ?? 0} moves this run</span></span></h3>
+      <div class="kpis" style="margin:6px 0 4px">
+        <div class="kpi"><div class="k">Games stored</div><div class="v">${(c.games || 0).toLocaleString()}</div><div class="s">since ${c.since ? dayName(c.since) : '—'} · ${(c.with_lines || 0).toLocaleString()} with lines</div></div>
+        <div class="kpi"><div class="k">15-min readings</div><div class="v">${(c.readings || 0).toLocaleString()}</div><div class="s">${(c.tracked || 0).toLocaleString()} games tracked live</div></div>
+        <div class="kpi"><div class="k">Closed & graded</div><div class="v">${(c.graded || 0).toLocaleString()}</div><div class="s">${(c.closed || 0).toLocaleString()} closing lines</div></div>
+        <div class="kpi"><div class="k">Market habits</div><div class="v" style="font-size:15px;line-height:1.5">${s.spread ? `Fav cover ${pct(c.fav_cover, 0)}<br>Home cover ${pct(c.home_cover, 0)}<br>` : ''}Overs ${pct(c.over, 0)}</div><div class="s">${s.spread ? `avg open→close move ${c.avg_spread_move ?? '—'} pts` : ''}</div></div>
+      </div>
+      <div class="dl">⬇ <a href="https://raw.githubusercontent.com/${REPO}/main/exports/${s.key}_games.csv" target="_blank">${s.label} games CSV</a> <span style="color:var(--muted);font-size:12px">· 15-min readings by month in exports/${s.key}/</span></div></div>`;
+  });
+  h += `<div class="legend2">Source: DraftKings lines via ESPN's public scoreboard, read every 15 minutes, 24/7. Games before this started were backfilled with DraftKings' open and close only. Exports refresh daily.</div>`;
+  m.innerHTML = h;
+}
+
+
+// ================= Fair line =================
+let FM = (() => { try { return localStorage.getItem('ck_fm') || 'spread'; } catch (e) { return 'spread'; } })();
+function renderFair(m) {
+  const sports = D.sports.filter(s => (D.fair || {})[s.key]);
+  if (!sports.find(s => s.key === MS)) MS = (sports[0] || D.sports[0]).key;
+  const fm = (D.fair || {})[MS] || {}, M = fm[FM] || {}, E = M.eval || {}, F = (D.fair_features || {})[FM] || [];
+  let h = `<div class="chips" style="margin-top:8px">${D.sports.map(s => `<button class="chip ${s.key === MS ? 'on' : ''}" data-s="${s.key}">${s.label}</button>`).join('')}</div>
+    <div class="chips">${['spread', 'total'].map(k => `<button class="chip ${k === FM ? 'on' : ''}" data-f="${k}">${k === 'spread' ? 'Spreads & ML' : 'Totals'}</button>`).join('')}</div>`;
+  const near = E.mae != null && E.mae_close != null ? E.mae - E.mae_close : null;
+  h += `<div class="panel"><h3><span>${lbl(MS)} fair ${FM === 'spread' ? 'spread' : 'total'}</span>
+      <span class="ctv"><span class="${near == null ? 'flat' : near <= 0 ? 'gd' : near < .5 ? 'up' : 'flat'}">${near == null ? '—' : (near > 0 ? '+' : '−') + Math.abs(near).toFixed(2)}</span><span class="ev">miss vs the close (pts)</span></span></h3>
+      <div class="sub2">Cukey's own number for every game. The closing line is the sharpest number in betting, so the test is how close Cukey gets to it on the final score. Within about half a point of the close = a sharp number; the gap between the two is what the movement model uses.</div>
+      <div class="kpis" style="margin:8px 0 0">
+        <div class="kpi"><div class="k">Cukey's miss</div><div class="v">${E.mae ?? '—'}</div><div class="s">avg pts off the final ${FM === 'spread' ? 'margin' : 'total'}</div></div>
+        <div class="kpi"><div class="k">Close's miss</div><div class="v">${E.mae_close ?? '—'}</div><div class="s">DraftKings close, same games</div></div>
+        <div class="kpi"><div class="k">Gap to market</div><div class="v">${E.gap ?? '—'}</div><div class="s">avg pts Cukey vs the close</div></div>
+        <div class="kpi"><div class="k">Learned from</div><div class="v">${(M.n || 0).toLocaleString()}</div><div class="s">finished games</div></div>
+      </div></div>`;
+  h += `<div class="panel"><h3>Accuracy over time</h3><div class="sub2"><span class="gd">Gold</span> = Cukey's average miss on the final, each refit. <span style="color:var(--muted)">Gray</span> = the closing line's. Gold closing in on gray = Cukey getting sharper.</div><div id="fc1"></div></div>`;
+  h += `<div class="panel"><h3>What a game is priced on</h3><div class="sub2">Points of ${FM === 'spread' ? 'home margin' : 'total'} per unit of each input, refit every morning. ${FM === 'spread' ? 'Moneylines come from the fair spread: win % = chance the margin lands above zero.' : ''}</div><div id="fw"></div></div>`;
+  m.innerHTML = h;
+  m.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { MS = b.dataset.s; keep('ck_ms', MS); renderFair(m); });
+  m.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FM = b.dataset.f; keep('ck_fm', FM); renderFair(m); });
+  const hist = (D.history || []).filter(x => x.sport === MS && x.mkt === 'fair-' + FM).sort((a, b) => a.date.localeCompare(b.date));
+  drawMulti('fc1', hist, [['mae', 'var(--gold)'], ['mae_close', '#8a8a8e']], v => v.toFixed(2));
+  if (!M.weights) noData('fw', `Starts after 120 finished games with ratings (has ${M.n || 0}).`);
+  else drawWeights('fw', M.weights, F);
+}
+
+// ================= Teams =================
+let TS = 'eff';
+function renderTeams(m) {
+  if (!D.sports.find(s => s.key === MS)) MS = D.sports[0].key;
+  const rows = (D.teams || {})[MS] || [], hoops = MS === 'nba' || MS === 'ncaab', fb = MS === 'nfl' || MS === 'ncaaf';
+  const effName = hoops ? 'Adj. efficiency' : fb ? 'Yards/play' : 'Shots';
+  const key = {eff: r => r.adj_em ?? r.net, net: r => r.net, elo: r => r.elo, form: r => r.form}[TS];
+  const sorted = rows.slice().sort((a, b) => (key(b) ?? -1e9) - (key(a) ?? -1e9));
+  let h = `<div class="chips" style="margin-top:8px">${D.sports.map(s => `<button class="chip ${s.key === MS ? 'on' : ''}" data-s="${s.key}">${s.label}</button>`).join('')}</div>
+    <div class="chips">${[['eff', effName], ['net', 'Points'], ['elo', 'Elo'], ['form', 'Form']].map(([k, l]) => `<button class="chip ${k === TS ? 'on' : ''}" data-t2="${k}">${l}</button>`).join('')}</div>`;
+  h += `<div class="panel"><div class="sub2" style="margin-bottom:8px">${hoops ? '<b>AdjO / AdjD</b> = points scored / allowed per 100 possessions vs an average opponent (KenPom-style, from ESPN box scores). <b>EM</b> = the margin per 100. <b>Tempo</b> = possessions per game.' : fb ? '<b>Off / Def</b> = yards per play gained / allowed vs an average opponent.' : '<b>For / Agst</b> = shots for / against vs an average opponent.'} <b>Pts</b> = points rating (margin vs average). <b>Form</b> = how they've run vs their rating lately.</div>`;
+  if (!sorted.length) h += '<div class="empty">Fills in once games are graded.</div>';
+  else h += `<div style="overflow-x:auto;margin:0 -4px"><table class="blt tt"><tr><th class="l">#</th><th class="l">Team</th><th>${hoops ? 'AdjO' : fb ? 'Off' : 'For'}</th><th>${hoops ? 'AdjD' : fb ? 'Def' : 'Agst'}</th><th>${hoops ? 'EM' : 'Net'}</th>${hoops ? '<th>Tempo</th>' : ''}<th>Pts</th><th>Elo</th><th>Form</th></tr>` +
+    sorted.slice(0, 150).map((r, i) => `<tr><td class="l" style="color:var(--muted)">${i + 1}</td><td class="l bet">${logo(r.logo)}${r.abbr || r.name}<span class="tm2">${r.games} games</span></td>
+      <td>${r.adj_o != null ? r.adj_o.toFixed(hoops ? 1 : 2) : '—'}</td><td>${r.adj_d != null ? r.adj_d.toFixed(hoops ? 1 : 2) : '—'}</td>
+      <td class="${cls(r.adj_em)}">${r.adj_em != null ? sgnP(r.adj_em, hoops ? 1 : 2) : '—'}</td>${hoops ? `<td>${r.tempo ?? '—'}</td>` : ''}
+      <td class="${cls(r.net)}">${sgnP(r.net, 1)}</td><td class="gd">${r.elo}</td><td class="${cls(r.form)}">${sgnP(r.form, 1)}</td></tr>`).join('') + '</table></div>';
+  h += '</div>';
+  m.innerHTML = h;
+  m.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { MS = b.dataset.s; keep('ck_ms', MS); renderTeams(m); });
+  m.querySelectorAll('[data-t2]').forEach(b => b.onclick = () => { TS = b.dataset.t2; renderTeams(m); });
+}
+
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { TAB = b.dataset.t; keep('ck_tab', TAB); render(); window.scrollTo(0, 0); });
+async function load() {
+  const d = await getJ();
+  if (!d) { document.getElementById('main').innerHTML = '<div class="err">Couldn\'t load Cukey. Pull to refresh.</div>'; return; }
+  D_ = d; D = d;
+  render();
+}
+load();
+setInterval(load, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+
+</script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+"""One run (every 15 minutes): record lines -> lock closes -> grade -> ratings -> model (daily refit) -> signals -> page."""
+import os, sys, traceback
+
+from . import bets as B, config as C, export, fair as F, model, news, ratings as R, record, signals, site
+from .store import Store
+from .util import load, now_et, save, ymd
+
+STATE = os.path.join(C.DATA, "state.json")
+MODELS = os.path.join(C.DATA, "model", "current.json")
+HISTORY = os.path.join(C.DATA, "model", "history.json")
+FAIR = os.path.join(C.DATA, "model", "fair.json")
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def main(argv=None):
+    now = now_et()
+    today = ymd(now)
+    state = load(STATE, {})
+    store, report = Store(), {}
+    for sp in C.ORDER:
+        try:
+            report[sp] = record.update_sport(store, sp, now)
+        except Exception as e:
+            traceback.print_exc()
+            report[sp] = {"error": str(e)[:200]}
+        log(sp, report[sp])
+    store.flush()
+
+    allg = {sp: store.all(sp) for sp in C.ORDER}
+    for sp in C.ORDER:                                   # injury reports / weather for the next 36h
+        try:
+            n = news.update(store, sp, allg[sp], now)
+            if n:
+                log(sp, f"injury news: {n} games changed")
+        except Exception:
+            traceback.print_exc()
+    store.flush()
+    ratings, tables = {}, {}
+    for sp in C.ORDER:
+        ratings[sp], tables[sp] = R.build(allg[sp], sp, with_table=True)
+
+    models, history, fairs = load(MODELS, {}), load(HISTORY, []), load(FAIR, {})
+    if "--retrain" in (argv or []) or not models or not fairs or (state.get("trained") != today and now.hour >= C.RETRAIN_HOUR):
+        for sp in C.ORDER:
+            try:
+                fairs[sp] = F.train(allg[sp], sp, ratings[sp])
+            except Exception as e:
+                traceback.print_exc()
+                fairs[sp] = {"error": str(e)[:200]}
+            for mk, fmd in (fairs.get(sp) or {}).items():
+                if isinstance(fmd, dict) and fmd.get("eval"):
+                    history.append(dict(date=today, sport=sp, mkt="fair-" + mk, n_games=fmd["n"], weights=fmd.get("weights"),
+                                        mae=fmd["eval"]["mae"], mae_close=fmd["eval"]["mae_close"], gap=fmd["eval"]["gap"]))
+            try:
+                models[sp] = model.train_sport(allg[sp], sp, ratings[sp], fairs.get(sp))
+            except Exception as e:
+                traceback.print_exc()
+                models[sp] = {"error": str(e)[:200]}
+            for mk, md in (models.get(sp) or {}).items():
+                if not isinstance(md, dict) or "status" not in md:
+                    continue
+                ev = md.get("eval") or {}
+                history.append(dict(date=today, sport=sp, mkt=mk, status=md["status"], n_games=md["n_games"], n_rows=md["n_rows"],
+                                    weights=md.get("weights"), mae_model=ev.get("mae_model"), mae_naive=ev.get("mae_naive"),
+                                    hit=ev.get("hit"), clv=ev.get("clv"), clv_n=ev.get("clv_n"), p=ev.get("p"), sweet=ev.get("sweet")))
+        history = [h for i, h in enumerate(history) if not any(
+            h2["date"] == h["date"] and h2["sport"] == h["sport"] and h2["mkt"] == h["mkt"] for h2 in history[i + 1:])]
+        save(MODELS, models, compact=False)
+        save(FAIR, fairs, compact=False)
+        save(HISTORY, history)
+        state["trained"] = today
+        log("model refit:", {sp: {mk: md.get("status") for mk, md in (models.get(sp) or {}).items() if isinstance(md, dict)} for sp in C.ORDER})
+
+    sig = signals.load_all()
+    by_id = {(sp, g["id"]): g for sp in C.ORDER for g in allg[sp]}
+    made = 0
+    for sp in C.ORDER:
+        made += signals.log_live(sig, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp))
+    signals.grade_all(sig, by_id)
+    signals.save_all(sig)
+    log(f"signals: {made} new, {len(sig)} total")
+
+    bets, checked = B.load_all()
+    locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp)) for sp in C.ORDER)
+    B.update(bets, by_id, now)
+    clv_today = B.record_intraday(bets, now)
+    B.save_all(bets, checked)
+    log(f"bets: {locked} locked this run, {len(bets)} total")
+
+    if state.get("exported") != today and now.hour >= C.EXPORT_HOUR:
+        export.export(store, ratings)
+        state["exported"] = today
+        log("exports written")
+
+    site.build(now, allg, ratings, {sp: m for sp, m in models.items()}, history, sig, report, bets, clv_today, fairs, tables)
+    state["last_run"] = now.isoformat(timespec="minutes")
+    save(STATE, state, compact=False)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,0 +1,37 @@
+"""Cukey settings."""
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data")
+DOCS = os.path.join(ROOT, "docs")
+EXPORTS = os.path.join(ROOT, "exports")
+
+ESPN_SB = "https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard"
+ESPN_SUMMARY = "https://site.api.espn.com/apis/site/v2/sports/{path}/summary?event={eid}"
+BOOK_PREF = ["draft"]            # DraftKings via ESPN (ESPN's free odds feed)
+
+# sport: ESPN path, extra query, how many days ahead lines can open, season start (for the one-time backfill),
+# outcome SD (points/goals) used to turn line moves into win probability, and whether spreads are modeled.
+SPORTS = {
+    "nfl":   dict(label="NFL",   path="football/nfl",                       q={},                               ahead=8, season="2026-09-09", sd=13.5, sd_tot=13.5, spread=True,  k=0.10, hfa=1.5),
+    "ncaaf": dict(label="NCAAF", path="football/college-football",          q={"groups": "80", "limit": "1000"}, ahead=8, season="2026-08-29", sd=15.5, sd_tot=16.0, spread=True,  k=0.10, hfa=2.5),
+    "nba":   dict(label="NBA",   path="basketball/nba",                     q={"limit": "200"},                 ahead=2, season="2026-10-20", sd=12.0, sd_tot=18.0, spread=True,  k=0.06, hfa=2.4),
+    "ncaab": dict(label="NCAAB", path="basketball/mens-college-basketball", q={"groups": "50", "limit": "1000"}, ahead=2, season="2026-11-02", sd=10.5, sd_tot=15.0, spread=True,  k=0.06, hfa=3.0),
+    "nhl":   dict(label="NHL",   path="hockey/nhl",                         q={"limit": "200"},                 ahead=2, season="2026-10-06", sd=2.3,  sd_tot=2.2,  spread=False, k=0.05, hfa=0.2),
+}
+ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl"]
+
+# ---- model ----
+CHECKPOINTS = ["open", 48, 24, 12, 6, 3, 1]   # when the model looks at a line: at open, then N hours before tip
+MIN_TRAIN_GAMES = 150         # per sport/market before the model makes calls
+RIDGE = 8.0                   # shrinkage: higher = more cautious weights
+SIGNAL_MIN = {"spread": 0.5, "total": 0.5, "ml": 1.5}   # predicted move needed to act (points; moneyline in win-% points)
+SIGNAL_MIN_NHL_TOTAL = 0.1
+SIGNAL_MIN_EXP_CLV = 0.005   # and an expected CLV (after vig) of at least +0.5%
+EVAL_DAYS = 45
+DEFAULT_LOCK_CP = 6           # until a sport's sweet spot is measured, bets lock 6 hours before tip
+UNIT = 1.0
+DAY_RESET_HOUR = 4            # before 4am ET the page still shows yesterday's betting day                # walk-forward test window (days)
+RETRAIN_HOUR = 5              # retrain once a day, first run after 5am ET
+EXPORT_HOUR = 5
+FINAL_AFTER_H = 2.0           # grade at least 2h after tip
