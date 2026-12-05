@@ -29,6 +29,16 @@ HOLD_SPORTS = {"nfl": "ESPN's NFL openers are early lookahead lines, not the Sun
                       "Held until Cukey's own recorded NFL lines prove an edge."}
 # sports whose ESPN 'opening' line can't be trusted: the model learns openers only from lines Cukey watched open itself
 NO_ESPN_OPEN = {"nfl"}
+# two more seasons for every sport (ESPN scores + box scores; lines from ESPN's every-book odds feed when the game
+# summary has no DraftKings line; NCAAF gaps after that from CollegeFootballData.com if a key is set)
+OLDER_SEASONS = {"nfl": [("2023-09-01", "2024-02-15"), ("2024-09-01", "2025-02-15")],
+                 "ncaaf": [("2023-08-26", "2024-01-15"), ("2024-08-24", "2025-01-25")],
+                 "nba": [("2023-10-20", "2024-06-25"), ("2024-10-20", "2025-06-25")],
+                 "ncaab": [("2023-11-01", "2024-04-10"), ("2024-11-01", "2025-04-10")],
+                 "nhl": [("2023-10-05", "2024-06-30"), ("2024-10-01", "2025-06-30")]}
+CFBD_YEARS = [2023, 2024, 2025, 2026]
+# walk-forward test window (days with games): long enough to cover ~2+ seasons, so an edge has to hold up across years
+EVAL_DAYS_SPORT = {"nfl": 120, "ncaaf": 130, "nba": 330, "ncaab": 280, "nhl": 330}
 # share of each team's rating kept over the offseason (the rest regresses to average): rosters turn over
 CARRYOVER = {"nfl": 0.67, "ncaaf": 0.5, "nba": 0.75, "ncaab": 0.5, "nhl": 0.65}
 
