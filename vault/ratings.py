@@ -31,9 +31,23 @@ def build(games, sport, with_table=False):
     pre = {}
     gs = sorted(games, key=lambda g: g["start"])
     tv_all = news.team_values(gs, sport)
+    new_season, crossed = C.SPORTS[sport]["season"], False
     for g in gs:
         h, a = g["home"]["id"], g["away"]["id"]
         st = parse_t(g["start"])
+        if not crossed and g["start"][:10] >= new_season:
+            crossed = True
+            if N:                                    # offseason: every rating keeps only part of its distance from average
+                keep = C.CARRYOVER[sport]
+                for D_ in (O, Dd, EO, ED, TP):
+                    for t in D_:
+                        D_[t] *= keep
+                for t in ELO:
+                    ELO[t] = 1500.0 + (ELO[t] - 1500.0) * keep
+                FORM.clear()
+                LAST.clear()
+                for t in N:
+                    N[t] = min(N[t], 10)             # last year counts, but less than this year
         ha = 0.0 if g.get("neutral") else hfa
         rec = dict(games=min(N.get(h, 0), N.get(a, 0)))
         if mu is not None:
