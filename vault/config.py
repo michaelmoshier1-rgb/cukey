@@ -15,9 +15,9 @@ BOOK_PREF = ["draft"]            # DraftKings via ESPN (ESPN's free odds feed)
 SPORTS = {
     "nfl":   dict(label="NFL",   path="football/nfl",                       q={},                               ahead=8, season="2026-09-09", sd=13.5, sd_tot=13.5, spread=True,  k=0.10, hfa=1.5),
     "ncaaf": dict(label="NCAAF", path="football/college-football",          q={"groups": "80", "limit": "1000"}, ahead=8, season="2026-08-29", sd=15.5, sd_tot=16.0, spread=True,  k=0.10, hfa=2.5),
-    "nba":   dict(label="NBA",   path="basketball/nba",                     q={"limit": "200"},                 ahead=2, season="2026-10-20", sd=12.0, sd_tot=18.0, spread=True,  k=0.06, hfa=2.4),
-    "ncaab": dict(label="NCAAB", path="basketball/mens-college-basketball", q={"groups": "50", "limit": "1000"}, ahead=2, season="2026-11-02", sd=10.5, sd_tot=15.0, spread=True,  k=0.06, hfa=3.0),
-    "nhl":   dict(label="NHL",   path="hockey/nhl",                         q={"limit": "200"},                 ahead=2, season="2026-10-06", sd=2.3,  sd_tot=2.2,  spread=False, k=0.05, hfa=0.2),
+    "nba":   dict(label="NBA",   path="basketball/nba",                     q={"limit": "200"},                 ahead=7, season="2026-10-20", sd=12.0, sd_tot=18.0, spread=True,  k=0.06, hfa=2.4),
+    "ncaab": dict(label="NCAAB", path="basketball/mens-college-basketball", q={"groups": "50", "limit": "1000"}, ahead=7, chunk=2, season="2026-11-02", sd=10.5, sd_tot=15.0, spread=True,  k=0.06, hfa=3.0),
+    "nhl":   dict(label="NHL",   path="hockey/nhl",                         q={"limit": "200"},                 ahead=7, season="2026-10-06", sd=2.3,  sd_tot=2.2,  spread=False, k=0.05, hfa=0.2),
 }
 ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl"]
 
