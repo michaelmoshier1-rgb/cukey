@@ -153,7 +153,13 @@ def rows_for(games, sport, mk, ratings, fm, fm_at=None):
         if yc is None:
             continue
         for cp in C.CHECKPOINTS:
-            la, t_iso = _line_at(g, cp)
+            if cp == "open" and sport in C.NO_ESPN_OPEN:
+                s0 = g.get("snaps") or []
+                if not (s0 and g.get("first_seen") and s0[0][0] > g["first_seen"]):
+                    continue                        # only openers Cukey actually watched appear
+                la, t_iso = {m: cur_of(s0[0], m) for m in MARKETS}, s0[0][0]
+            else:
+                la, t_iso = _line_at(g, cp)
             if not la or not la.get(mk):
                 continue
             x = features(g, sport, mk, cp, la[mk], ratings.get(g["id"]), fm_at(g["start"][:10]) if fm_at else fm, avg_total, t_iso)
