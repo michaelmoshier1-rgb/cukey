@@ -351,7 +351,9 @@ function slotWait(k, t, pg) {
   const learning = all.filter(x => !live.includes(x));
   let msg = `Cukey checks ${pg || 'these'} game${pg === 1 ? '' : 's'} at ${hr(t)}.`;
   if (live.length) msg += ` Bets lock for ${live.join(', ')}.`;
-  if (learning.length) msg += ` ${learning.join(', ')}: model still proving itself, no bets until it rates Medium or better.`;
+  const held = learning.filter(x => Object.keys((D_ && D_.hold) || {}).map(lbl).includes(x)), learn2 = learning.filter(x => !held.includes(x));
+  if (held.length) msg += ` ${held.join(', ')}: held, no bets.`;
+  if (learn2.length) msg += ` ${learn2.join(', ')}: model still proving itself, no bets until it rates Medium or better.`;
   return `<div class="empty">${msg}</div>`;
 }
 function render() {
@@ -764,7 +766,7 @@ function renderModelCore(m) {
     Proven: 'Proven: 95%+ confidence its calls beat the close after vig.'}[st];
   h += `<div class="panel"><h3><span>${lbl(MS)} ${MKL2[MM].toLowerCase()} <span class="stat st-${st}">${st}</span></span>
       <span class="ctv"><span class="${E.p == null ? 'flat' : E.p >= .95 ? 'gd' : E.p >= .5 ? 'up' : 'down'}">${E.p == null ? '—' : Math.round(E.p * 100) + '%'}</span><span class="ev">confidence edge is real</span></span></h3>
-      <div class="sub2">${stTxt}</div>
+      <div class="sub2">${stTxt}${(D.hold || {})[MS] ? `<br><span class="down"><b>Held: no ${lbl(MS)} bets.</b></span> ${D.hold[MS]}` : ''}</div>
       <div class="kpis" style="margin:8px 0 0">
         <div class="kpi"><div class="k">Test CLV</div><div class="v ${cls(E.clv)}">${spct(E.clv)}</div><div class="s">${E.clv_n || 0} calls · after vig</div></div>
         <div class="kpi"><div class="k">Direction right</div><div class="v">${pct(E.hit, 0)}</div><div class="s">when it calls a move</div></div>
