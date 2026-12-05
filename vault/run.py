@@ -29,6 +29,11 @@ def main(argv=None):
         log(sp, report[sp])
     store.flush()
 
+    if not state.get("signs_fixed_v1"):          # one time: repair spreads ESPN stored with a flipped sign, then retrain
+        from .store import repair_signs
+        log("spread signs repaired:", repair_signs(store, C.ORDER), "games")
+        state["signs_fixed_v1"] = now.isoformat(timespec="minutes")
+        argv = list(argv or []) + ["--retrain"]
     allg = {sp: store.all(sp) for sp in C.ORDER}
     for sp in C.ORDER:                                   # injury reports / weather for the next 36h
         try:
@@ -85,6 +90,13 @@ def main(argv=None):
 
     oinfo = {sp: OP.learn(allg[sp], sp) for sp in C.ORDER}
     bets, checked = B.load_all()
+    if not state.get("realigned_v1"):           # one time: move first-run bets to the model's real lock times
+        for sp in C.ORDER:
+            r = B.realign(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp])
+            if any(r.values()):
+                log(sp, "realigned:", r)
+        B.INTRA_RESET = B.bet_day(now)
+        state["realigned_v1"] = now.isoformat(timespec="minutes")
     locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp]) for sp in C.ORDER)
     dropped = B.dedupe(bets, models)
     if dropped:
