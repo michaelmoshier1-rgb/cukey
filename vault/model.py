@@ -233,14 +233,16 @@ def evaluate(rows, sport, mk):
     err_0 = [abs(r["y"]) for r, p in preds]
     calls = [(r, p) for r, p in preds if abs(p) >= tau]
     hits = [(math.copysign(1, p) == math.copysign(1, r["y"])) for r, p in calls if r["y"] != 0]
-    clvs, by_cp, by_day = [], {}, {}
+    clvs, by_cp, by_day, gaps = [], {}, {}, []
     for r, p in calls:
         c = clv_of(mk, sport, side_of(mk, p), r["cur"], r["g"]["close"][mk])
         if c is None:
             continue
         clvs.append(c)
+        gaps.append((abs(r["x"][1]), c))
         by_cp.setdefault(str(r["cp"]), []).append(c)
         by_day.setdefault(r["date"], []).append(c)
+    cap = gap_cap(gaps)
     m = sum(clvs) / len(clvs) if clvs else None
     se = (np.std(clvs, ddof=1) / math.sqrt(len(clvs))) if len(clvs) > 2 else None
     p_real = ncdf(m / se) if (m is not None and se) else None
@@ -250,8 +252,28 @@ def evaluate(rows, sport, mk):
     return dict(n=len(preds), calls=len(calls), mae_model=round(float(np.mean(err_m)), 3), mae_naive=round(float(np.mean(err_0)), 3),
                 hit=round(sum(hits) / len(hits), 4) if hits else None, clv=round(m, 4) if m is not None else None,
                 clv_n=len(clvs), se=round(float(se), 4) if se else None, p=round(p_real, 4) if p_real is not None else None,
-                by_cp=cps, sweet=sweet,
+                by_cp=cps, sweet=sweet, cap=cap,
                 daily=[dict(d=d, n=len(v), clv=round(sum(v) / len(v), 4)) for d, v in sorted(by_day.items())])
+
+
+def gap_cap(rows):
+    """From walk-forward calls [(|fair gap|, CLV)]: the gap past which calls stop beating the close.
+    Only ever tries cutting the top 5-10% of gaps, and only if that tail is losing and cutting it lifts the CLV of
+    the calls kept by +0.5% or more. Otherwise no cap: big gaps that win stay in."""
+    if len(rows) < C.CAP_MIN_CALLS:
+        return dict(measured=False, n=len(rows))
+    rows = sorted(rows)
+    base = sum(c for _, c in rows) / len(rows)
+    best = None
+    for q in (1 - C.CAP_MAX_CUT, 0.95):
+        i = int(len(rows) * q)
+        keep, tail = rows[:i], rows[i:]
+        mk_, mt = sum(c for _, c in keep) / len(keep), sum(c for _, c in tail) / len(tail)
+        if len(tail) < 20:
+            continue
+        if mt < 0 and mk_ - base >= 0.005 and (best is None or mk_ > best["clv_kept"]):
+            best = dict(gap=round(rows[i][0], 2), clv_kept=round(mk_, 4), clv_tail=round(mt, 4), n_tail=len(tail))
+    return dict(measured=True, n=len(rows), clv_all=round(base, 4), **(best or {"gap": None}))
 
 
 def status(ev, n_games):
@@ -305,7 +327,8 @@ def predict_at(g, sport, mk, model, rating, cp, fm=None):
     else:
         sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
         exp = ncdf(nppf(q_now) + abs(pred) / sd) - be
-    return dict(cp=cp, pred=round(pred, 2), side=side, line=cur[0], price=cur[1] if a_side else cur[2], cur=cur, exp_clv=round(exp, 4))
+    return dict(cp=cp, pred=round(pred, 2), side=side, line=cur[0], price=cur[1] if a_side else cur[2], cur=cur, exp_clv=round(exp, 4),
+                gap=round(x[1], 2))
 
 
 def predict_live(g, sport, mk, model, rating, now, fm=None):
@@ -337,4 +360,4 @@ def predict_live(g, sport, mk, model, rating, now, fm=None):
             sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
             exp = ncdf(nppf(q_now) + abs(pred) / sd) - be
     return dict(cp=cp, pred=round(pred, 2), side=side, line=cur[0], price=cur[1] if side in ("home", "over") else cur[2],
-                cur=cur, exp_clv=round(exp, 4) if exp is not None else None, hours=round(hours, 1))
+                cur=cur, exp_clv=round(exp, 4) if exp is not None else None, hours=round(hours, 1), gap=round(x[1], 2))
