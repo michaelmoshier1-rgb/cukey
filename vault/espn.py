@@ -132,7 +132,19 @@ def parse_event(ev):
 
 
 def scoreboard(sport, d0, d1):
-    """Every game from date d0 to d1 (inclusive). One ranged call; falls back to a call per day."""
+    """Every game from date d0 to d1 (inclusive), in chunks of the sport's `chunk` days (big slates stay under ESPN's cap)."""
+    step = C.SPORTS[sport].get("chunk")
+    if step and (d1 - d0).days >= step:
+        out, a = [], d0
+        while a <= d1:
+            b = min(a + timedelta(days=step - 1), d1)
+            out += _scoreboard(sport, a, b)
+            a = b + timedelta(days=1)
+        return out
+    return _scoreboard(sport, d0, d1)
+
+
+def _scoreboard(sport, d0, d1):
     cfg = C.SPORTS[sport]
     base = C.ESPN_SB.format(path=cfg["path"])
     q = dict(cfg["q"], dates=f"{d0:%Y%m%d}-{d1:%Y%m%d}")
