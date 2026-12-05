@@ -249,6 +249,7 @@ const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const addDays = (s, n) => { const d = new Date(s + 'T12:00'); d.setDate(d.getDate() + n); return ymd(d); };
 const tm = iso => iso ? new Date(iso).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
 const hm = d => d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const hr = d => d.getMinutes() ? hm(d) : `${d.getHours() % 12 || 12} ${d.getHours() >= 12 ? 'PM' : 'AM'}`;   // "11 PM", or "6:45 PM" off the hour
 const dayName = s => new Date(s + 'T12:00').toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'});
 const fmtOdds = o => o == null ? '—' : (o > 0 ? '+' + o : '' + o);
 const fmtLine = l => l == null ? '—' : (l === 0 ? 'PK' : (l > 0 ? '+' + l : '' + l));
@@ -288,7 +289,7 @@ function daySlots(D) {
   const m = new Map();
   const add = (k, sp) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(lbl(sp)); };
   ((D_ && D_.bets) || []).forEach(b => add(slotKey(b.slot), b.sport));
-  ((D_ && D_.planned) || []).forEach(p => Object.keys(p.sports).forEach(sp => add(slotKey(p.slot), sp)));
+  ((D_ && D_.planned) || []).filter(p => p.live).forEach(p => (p.live_sports || Object.keys(p.sports)).forEach(sp => add(slotKey(p.slot), sp)));
   return [...m.entries()].map(([k, w]) => ({key: k, who: [...w]})).filter(s => inDay(new Date(s.key), D)).sort((a, b) => a.key.localeCompare(b.key));
 }
 function nextBetDate(now) {
@@ -301,12 +302,25 @@ function nextBetTime(now) {
   const same = ymd(t) === ymd(now), tom = ymd(t) === addDays(ymd(now), 1);
   return `${hm(t)} ${same ? 'today' : tom ? 'tomorrow' : dayName(ymd(t))}`;
 }
-function plannedGames(k) { const p = ((D_ && D_.planned) || []).find(p => slotKey(p.slot) === k); return p ? p.games : 0; }
+const plannedAt = k => ((D_ && D_.planned) || []).find(p => slotKey(p.slot) === k);
+function plannedGames(k) { const p = plannedAt(k); return p ? p.games : 0; }
+function nextSlot(now) {   // the single next lock time, however far away, with every sport it covers
+  const p = ((D_ && D_.planned) || []).filter(p => new Date(slotKey(p.slot)) > now).sort((a, b) => a.slot.localeCompare(b.slot))[0];
+  return p ? {key: slotKey(p.slot), who: SPORT_KEYS.filter(k => p.sports[k]).map(lbl)} : null;
+}
 
+// aqua = the worst price you could still take and keep at least +0.5% expected CLV after vig (Cukey's lock bar)
+const beOf = o => o == null ? null : o < 0 ? -o / (-o + 100) : 100 / (o + 100);
+const amOf = q => q <= 0 || q >= 1 ? null : q >= 0.5 ? Math.round(-100 * q / (1 - q)) : Math.round(100 * (1 - q) / q);
+function worstPrice(b) {
+  const be = beOf(b.price);
+  if (be == null || b.edge == null || b.edge <= 0.005) return null;
+  const w = amOf(be + b.edge - 0.005);
+  return w == null || w === b.price ? null : w;
+}
 function betPills(b) {
-  const mk = b.mkt === 'spread';
-  const lab = betText(b);
-  return `<span class="pill on p"><span class="pl">${lab}</span><b>${fmtOdds(b.price)}</b><span class="w">${spct(b.edge, 1)}</span></span>`;
+  const w = worstPrice(b), lab = b.mkt === 'ml' ? (b.side === 'home' ? b.home : b.away) : betText(b);
+  return `<span class="pill on p"><span class="pl">${lab}</span><b>${fmtOdds(b.price)}</b>${w != null ? `<span class="w">${fmtOdds(w)}</span>` : ''}</span>`;
 }
 function slotBody(items) {
   const games = new Map();
@@ -323,12 +337,20 @@ function slotHTML(s, items, now) {
   const Dd = betDay(now), td = betDay(t), when = td === Dd ? 'today' : td === addDays(Dd, -1) ? 'yesterday' : td === addDays(Dd, 1) ? 'tomorrow' : dayName(td);
   const n = items.length, pg = plannedGames(s.key);
   return `<details class="slot ${loaded ? (n ? 'loaded' : 'loaded none') : isNext ? 'next' : ''}" data-id="${id}" ${OPEN.has(id) ? 'open' : ''}>
-    <summary><span class="t">${hm(t)}</span><span class="s">${when} · ${s.who.join(' · ')}</span>
+    <summary><span class="t">${hr(t)}</span><span class="s">${when} · ${s.who.join(' · ')}</span>
       ${!loaded && isNext ? '<span class="n cdbox cdt"></span>' : `<span class="n">${loaded ? n + ' bet' + (n === 1 ? '' : 's') : 'waiting'}</span>`}<span class="chev">›</span></summary>
     <div class="body">${loaded ? (n ? slotBody(items) : '<div class="empty">No bets at this time: no game here moved enough to beat the close.</div>')
-      : `<div class="empty">Bets lock at ${hm(t)}${pg ? ` · ${pg} game${pg === 1 ? '' : 's'} to check` : ''}.</div>`}</div></details>`;
+      : slotWait(s.key, t, pg)}</div></details>`;
 }
 
+function slotWait(k, t, pg) {
+  const p = plannedAt(k) || {}, live = (p.live_sports || []).map(lbl), all = SPORT_KEYS.filter(x => (p.sports || {})[x]).map(lbl);
+  const learning = all.filter(x => !live.includes(x));
+  let msg = `Cukey checks ${pg || 'these'} game${pg === 1 ? '' : 's'} at ${hr(t)}.`;
+  if (live.length) msg += ` Bets lock for ${live.join(', ')}.`;
+  if (learning.length) msg += ` ${learning.join(', ')}: model still proving itself, no bets until it rates Medium or better.`;
+  return `<div class="empty">${msg}</div>`;
+}
 function render() {
   if (!D_) return;
   const now = new Date(), Dd = betDay(now);
@@ -343,7 +365,7 @@ function render() {
   if (TAB === 'model') return renderModel(m);
   const all = (D_.bets || []), bySlot = k => all.filter(b => slotKey(b.slot) === k);
   const slots = daySlots(Dd).concat(daySlots(addDays(Dd, 1))).map(s => ({s, it: bySlot(s.key)}));
-  const ran = slots.filter(o => now >= slotTime(o.s.key)), ahead = slots.filter(o => now < slotTime(o.s.key)).sort((a, b) => slotTime(a.s.key) - slotTime(b.s.key)).slice(0, 1);
+  const ran = slots.filter(o => now >= slotTime(o.s.key)), nx = nextSlot(now), ahead = nx ? [{s: nx, it: []}] : [];
   let h = `<div style="height:8px"></div>` + ran.map(o => slotHTML(o.s, o.it, now)).join('');
   if (ahead.length) h += `<div class="sec" style="margin-top:${ran.length ? 34 : 4}px">Up next</div>` + ahead.map(o => slotHTML(o.s, o.it, now)).join('');
   if (!ran.length && !ahead.length) h += `<div class="panel"><div class="empty">No lock times scheduled yet. They appear once a sport's model is trained and games are on the board.</div></div>`;
