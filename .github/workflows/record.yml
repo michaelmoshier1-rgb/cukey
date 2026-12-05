@@ -29,5 +29,5 @@ jobs:
           mkdir -p data exports && touch exports/.gitkeep
           git add data docs exports
           git commit -m "record $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
-          git pull --rebase -X ours || true
+          git pull --rebase -X theirs || true   # on a clash, keep this (newest) run's data
           git push
