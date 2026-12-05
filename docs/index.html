@@ -368,7 +368,11 @@ function render() {
   if (TAB === 'log') return renderLog(m, Dd);
   if (TAB === 'model') return renderModel(m);
   const all = (D_.bets || []), bySlot = k => all.filter(b => slotKey(b.slot) === k);
-  const slots = daySlots(Dd).concat(daySlots(addDays(Dd, 1))).map(s => ({s, it: bySlot(s.key)}));
+  // bets for today's games that locked on an earlier day (e.g. Sunday's opening lines) show under that lock time first
+  const inT = k => inDay(new Date(k), Dd) || inDay(new Date(k), addDays(Dd, 1));
+  const early = [...new Set(all.filter(b => b.date === Dd && !inT(slotKey(b.slot))).map(b => slotKey(b.slot)))].sort()
+    .map(k => ({key: k, who: [...new Set(bySlot(k).map(b => lbl(b.sport)))]}));
+  const slots = early.concat(daySlots(Dd), daySlots(addDays(Dd, 1))).map(s => ({s, it: s.key && early.some(e => e.key === s.key) ? bySlot(s.key).filter(b => b.date === Dd) : bySlot(s.key)}));
   const ran = slots.filter(o => now >= slotTime(o.s.key)), nx = nextSlot(now), ahead = nx ? [{s: nx, it: []}] : [];
   let h = `<div style="height:8px"></div>` + ran.map(o => slotHTML(o.s, o.it, now)).join('');
   if (ahead.length) h += `<div class="sec" style="margin-top:${ran.length ? 34 : 4}px">Up next</div>` + ahead.map(o => slotHTML(o.s, o.it, now)).join('');
