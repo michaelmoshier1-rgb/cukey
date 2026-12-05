@@ -4,13 +4,31 @@ after vig. Locked once, live-tracked until tip, closed, graded, never changed.""
 import os
 from datetime import timedelta
 
-from . import config as C
+from . import config as C, opens as OP
 from .model import clv_ev, clv_of, cur_of, norm, predict_live, threshold
 from .util import am_dec, load, parse_t, save
 
 PATH = os.path.join(C.DATA, "bets.json")
 CHECKED = os.path.join(C.DATA, "bets_checked.json")
 INTRA = os.path.join(C.DATA, "clv_intraday")
+
+
+def lock_time(g, cp, oinfo):
+    """When this game locks for a market: tip minus its sweet-spot hours, or for an at-open market the time that
+    sport's lines are usually up (learned; see opens.py). Always a clock time on the 15-minute grid."""
+    return OP.slot(g, oinfo) if cp == "open" else slot_of(g["start"], cp)
+
+
+def open_state(g, sl, now):
+    """For an at-open market: 'due' (lock now), 'wait' (not yet), or 'missed' (its line was up long before Cukey could lock)."""
+    if now < sl:
+        return "wait"
+    s = g.get("snaps") or []
+    if (now - sl).total_seconds() <= 3600:
+        return "due"
+    if len(s) == 1 and parse_t(s[0][0]) >= sl:      # line went up after the usual time: take its first reading
+        return "due"
+    return "missed"
 
 
 def lock_cp(model):
@@ -46,12 +64,13 @@ def _floor15(t):
     return t.replace(minute=t.minute - t.minute % 15, second=0, microsecond=0)
 
 
-def lock_due(bets, checked, games, sport, models, ratings, now, fm=None):
+def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=None):
     """Each game/market gets one look at its sport's lock time. A team's spread and moneyline are never both bet:
     if both qualify on the same team, only the market with the more reliable model (then the bigger edge) locks,
     and a less reliable market waits for the more reliable one's look before it decides."""
     made, stamp = 0, now.isoformat(timespec="minutes")
     live = {mk: md for mk, md in (models or {}).items() if ready(md)}
+    oinfo = oinfo or OP.DEFAULT[sport]
     for g in games:
         if g.get("state") != "pre" or not g.get("snaps"):
             continue
@@ -64,15 +83,15 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None):
         def due(mk):
             cp = lock_cp(live[mk])
             if cp == "open":
-                return len(g["snaps"]) == 1
+                return open_state(g, OP.slot(g, oinfo), now) == "due"
             return hours <= cp
 
         todo = []
         for mk, md in live.items():
             if key(mk) in bets or key(mk) in checked:
                 continue
-            if lock_cp(md) == "open" and len(g["snaps"]) != 1:
-                checked[key(mk)] = stamp            # opened before the model wanted openers
+            if lock_cp(md) == "open" and open_state(g, OP.slot(g, oinfo), now) == "missed":
+                checked[key(mk)] = stamp            # its opening window passed before Cukey could lock it
                 continue
             if not due(mk):
                 continue
@@ -99,7 +118,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None):
             keep.append((mk, p))
         for mk, p in keep:
             cp = lock_cp(live[mk])
-            sl = now if cp == "open" else slot_of(g["start"], cp)
+            sl = lock_time(g, cp, oinfo)
             if (now - sl).total_seconds() > 20 * 60:
                 sl = _floor15(now)                  # locked late (it waited on the other market): show it when it actually locked
             bets[key(mk)] = dict(key=key(mk), sport=sport, gid=g["id"], mkt=mk, cp=cp, slot=sl.isoformat(timespec="minutes"), locked_at=stamp,
@@ -109,6 +128,25 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None):
                                  tv=g.get("tv"), units=C.UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             made += 1
     return made
+
+
+def dedupe(bets, models):
+    """Pending bets only: if a team has both a spread and a moneyline bet, keep the one from the more reliable model
+    (then the bigger edge). Its look stays used up, so the dropped one never re-locks. Returns the keys dropped."""
+    drop = []
+    for k, b in list(bets.items()):
+        if b["mkt"] != "spread" or b["result"] != "pending":
+            continue
+        o = bets.get(f"{b['sport']}|{b['gid']}|ml")
+        if not o or o["result"] != "pending" or o["side"] != b["side"]:
+            continue
+        ms = (models.get(b["sport"]) or {})
+        rs = (reliability(ms.get("spread")), b.get("edge") or 0)
+        ro = (reliability(ms.get("ml")), o.get("edge") or 0)
+        loser = o if rs >= ro else b
+        drop.append(loser["key"])
+        bets.pop(loser["key"], None)
+    return drop
 
 
 def update(bets, games_by_id, now):
