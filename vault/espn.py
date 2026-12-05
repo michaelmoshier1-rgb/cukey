@@ -343,3 +343,85 @@ def weather(sm):
     if indoor is not None:
         out["indoor"] = bool(indoor)
     return out
+
+
+# ---------------- ESPN's per-game odds feed: every sportsbook's open and close (also for past seasons) ----------------
+ESPN_CORE_ODDS = "https://sports.core.api.espn.com/v2/sports/{a}/leagues/{b}/events/{eid}/competitions/{eid}/odds"
+_SKIP_BOOKS = ("live", "accuscore", "numberfire", "teamrankings", "consensus")
+
+
+def _cv(o, price=False):
+    """A core-feed value: {"american": "-7.5", "value": ...} or a bare number -> float."""
+    if o is None:
+        return None
+    if isinstance(o, (int, float)):
+        return float(o)
+    if isinstance(o, dict):
+        for k in ("american", "alternateDisplayValue") + (() if price else ("value",)):
+            v = o.get(k)
+            if v is None:
+                continue
+            s = str(v).strip().upper()
+            if s in ("EVEN", "EV"):
+                return 100.0
+            if s in ("PK", "PICK"):
+                return 0.0
+            try:
+                return float(s.replace("+", "").lstrip("OU"))
+            except Exception:
+                continue
+    return None
+
+
+def _median(v):
+    v = sorted(x for x in v if x is not None)
+    if not v:
+        return None
+    m = len(v) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
+
+
+def core_odds(sport, eid):
+    """Market open + close from every sportsbook ESPN lists for a game (median across books), in the same shape as
+    odds_full(). Used when the game summary has no DraftKings line. None if nothing usable."""
+    a, b = C.SPORTS[sport]["path"].split("/", 1)
+    try:
+        data = FETCH(ESPN_CORE_ODDS.format(a=a, b=b, eid=eid))
+    except Exception:
+        return None
+    books = [p for p in (data.get("items") or []) if not any(s in str(dget(p, "provider", "name") or "").lower() for s in _SKIP_BOOKS)]
+    if not books:
+        return None
+    rows = {k: [] for k in ("so", "sc", "spo_h", "spo_a", "spc_h", "spc_a", "to", "tc", "tpo_o", "tpo_u", "tpc_o", "tpc_u", "mo_h", "mo_a", "mc_h", "mc_a")}
+    for p in books:
+        H, A = p.get("homeTeamOdds") or {}, p.get("awayTeamOdds") or {}
+        rows["so"].append(_cv(dget(H, "open", "pointSpread")))
+        rows["sc"].append(_cv(dget(H, "close", "pointSpread")) if dget(H, "close", "pointSpread") is not None else num(p.get("spread")))
+        rows["spo_h"].append(_cv(dget(H, "open", "spread"), True)); rows["spo_a"].append(_cv(dget(A, "open", "spread"), True))
+        rows["spc_h"].append(_cv(dget(H, "close", "spread"), True) or num(H.get("spreadOdds")))
+        rows["spc_a"].append(_cv(dget(A, "close", "spread"), True) or num(A.get("spreadOdds")))
+        rows["to"].append(_cv(dget(p, "open", "total")))
+        rows["tc"].append(_cv(dget(p, "close", "total")) if dget(p, "close", "total") is not None else num(p.get("overUnder")))
+        rows["tpo_o"].append(_cv(dget(p, "open", "over"), True)); rows["tpo_u"].append(_cv(dget(p, "open", "under"), True))
+        rows["tpc_o"].append(_cv(dget(p, "close", "over"), True) or num(p.get("overOdds")))
+        rows["tpc_u"].append(_cv(dget(p, "close", "under"), True) or num(p.get("underOdds")))
+        rows["mo_h"].append(_cv(dget(H, "open", "moneyLine"), True)); rows["mo_a"].append(_cv(dget(A, "open", "moneyLine"), True))
+        rows["mc_h"].append(_cv(dget(H, "close", "moneyLine"), True) or num(H.get("moneyLine")))
+        rows["mc_a"].append(_cv(dget(A, "close", "moneyLine"), True) or num(A.get("moneyLine")))
+    md = {k: _median(v) for k, v in rows.items()}
+    half = lambda x: None if x is None else round(x * 2) / 2
+    pr = lambda x: -110.0 if x is None else float(round(x))
+    out = {"book": f"market median ({len(books)} books)"}
+    mlo = [pr(md["mo_h"]), pr(md["mo_a"])] if md["mo_h"] and md["mo_a"] else None
+    mlc = [pr(md["mc_h"]), pr(md["mc_a"])] if md["mc_h"] and md["mc_a"] else None
+    if md["sc"] is not None or md["so"] is not None:
+        sc = [half(md["sc"] if md["sc"] is not None else md["so"]), pr(md["spc_h"]), pr(md["spc_a"])]
+        so = [half(md["so"]), pr(md["spo_h"]), pr(md["spo_a"])] if md["so"] is not None else sc
+        out["spread"] = dict(open=fix_spread_sign(so, mlo or mlc), cur=fix_spread_sign(sc, mlc))
+    if md["tc"] is not None or md["to"] is not None:
+        tc = [half(md["tc"] if md["tc"] is not None else md["to"]), pr(md["tpc_o"]), pr(md["tpc_u"])]
+        to = [half(md["to"]), pr(md["tpo_o"]), pr(md["tpo_u"])] if md["to"] is not None else tc
+        out["total"] = dict(open=to, cur=tc)
+    if mlo or mlc:
+        out["ml"] = dict(open=mlo or mlc, cur=mlc or mlo)
+    return out if len(out) > 1 else None
