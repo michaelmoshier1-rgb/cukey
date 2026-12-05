@@ -29,6 +29,9 @@ def main(argv=None):
         log(sp, report[sp])
     store.flush()
 
+    if not state.get("asof_v1"):                 # one time: retest every model with no-hindsight fair lines
+        state["asof_v1"] = now.isoformat(timespec="minutes")
+        argv = list(argv or []) + ["--retrain"]
     if not state.get("signs_fixed_v1"):          # one time: repair spreads ESPN stored with a flipped sign, then retrain
         from .store import repair_signs
         log("spread signs repaired:", repair_signs(store, C.ORDER), "games")
@@ -60,7 +63,7 @@ def main(argv=None):
                     history.append(dict(date=today, sport=sp, mkt="fair-" + mk, n_games=fmd["n"], weights=fmd.get("weights"),
                                         mae=fmd["eval"]["mae"], mae_close=fmd["eval"]["mae_close"], gap=fmd["eval"]["gap"]))
             try:
-                models[sp] = model.train_sport(allg[sp], sp, ratings[sp], fairs.get(sp))
+                models[sp] = model.train_sport(allg[sp], sp, ratings[sp], fairs.get(sp), F.asof(allg[sp], sp, ratings[sp]))
             except Exception as e:
                 traceback.print_exc()
                 models[sp] = {"error": str(e)[:200]}
