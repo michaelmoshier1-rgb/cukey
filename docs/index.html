@@ -293,8 +293,8 @@ function daySlots(D) {
   return [...m.entries()].map(([k, w]) => ({key: k, who: [...w]})).filter(s => inDay(new Date(s.key), D)).sort((a, b) => a.key.localeCompare(b.key));
 }
 function nextBetDate(now) {
-  const ks = ((D_ && D_.planned) || []).map(p => new Date(slotKey(p.slot))).filter(t => t > now).sort((a, b) => a - b);
-  return ks[0] || null;
+  const p = nextPlan(now);
+  return p ? new Date(slotKey(p.slot)) : null;
 }
 function nextBetTime(now) {
   const t = nextBetDate(now);
@@ -304,8 +304,14 @@ function nextBetTime(now) {
 }
 const plannedAt = k => ((D_ && D_.planned) || []).find(p => slotKey(p.slot) === k);
 function plannedGames(k) { const p = plannedAt(k); return p ? p.games : 0; }
-function nextSlot(now) {   // the single next lock time, however far away, with every sport it covers
-  const p = ((D_ && D_.planned) || []).filter(p => new Date(slotKey(p.slot)) > now).sort((a, b) => a.slot.localeCompare(b.slot))[0];
+// the single next lock: a proven market's next lock first (by clock time); only if none, a learning one's
+function upcoming(now) { return ((D_ && D_.planned) || []).filter(p => new Date(slotKey(p.slot)) > now).sort((a, b) => a.slot.localeCompare(b.slot)); }
+function nextPlan(now) {
+  const up = upcoming(now);
+  return up.find(p => p.live) || up[0] || null;
+}
+function nextSlot(now) {
+  const p = nextPlan(now);
   return p ? {key: slotKey(p.slot), who: SPORT_KEYS.filter(k => p.sports[k]).map(lbl)} : null;
 }
 
@@ -319,17 +325,15 @@ function worstPrice(b) {
   return w == null || w === b.price ? null : w;
 }
 function betPills(b) {
-  const w = worstPrice(b), lab = b.mkt === 'ml' ? (b.side === 'home' ? b.home : b.away) : betText(b);
+  const w = worstPrice(b), lab = b.mkt === 'ml' ? (b.side === 'home' ? b.home : b.away) : b.mkt === 'total' ? `${b.side === 'over' ? 'O' : 'U'} ${b.line}` : betText(b);
   return `<span class="pill on p"><span class="pl">${lab}</span><b>${fmtOdds(b.price)}</b>${w != null ? `<span class="w">${fmtOdds(w)}</span>` : ''}</span>`;
 }
-function slotBody(items) {
-  const games = new Map();
-  items.forEach(b => { const k = b.sport + '|' + b.gid; if (!games.has(k)) games.set(k, []); games.get(k).push(b); });
-  return [...games.values()].sort((a, b) => a[0].start.localeCompare(b[0].start)).map(bs => {
-    const f = bs[0];
+function slotBody(items) {   // one line per bet; a game with two bets shows its matchup on both
+  const MO = {spread: 0, ml: 1, total: 2};
+  return items.slice().sort((a, b) => a.start.localeCompare(b.start) || a.gid.localeCompare(b.gid) || MO[a.mkt] - MO[b.mkt]).map(f => {
     const mu = `${logo(f.away_logo)}<b>${f.away}</b><span class="at">@</span>${logo(f.home_logo)}<b>${f.home}</b>`;
     const meta = `<span class="sub"><span class="sp">${lbl(f.sport)} · </span>${dayName(ymd(new Date(f.start)))} · ${tm(f.start)}</span>`;
-    return `<div class="game"><div class="row pink"><span class="lab2"><span class="top">${mu}</span>${meta}</span><span class="pills">${bs.map(betPills).join('')}</span></div></div>`;
+    return `<div class="game"><div class="row pink"><span class="lab2"><span class="top">${mu}</span>${meta}</span><span class="pills">${betPills(f)}</span></div></div>`;
   }).join('');
 }
 function slotHTML(s, items, now) {
@@ -682,7 +686,7 @@ function gameDetail(sp, g) {
   if ((inj.home || []).length || (inj.away || []).length) info += `<br><b>Injuries:</b> ${(inj.away || []).length ? `${g.away.abbr}: ${il('away')}` : ''}${(inj.home || []).length && (inj.away || []).length ? ' · ' : ''}${(inj.home || []).length ? `${g.home.abbr}: ${il('home')}` : ''}`;
   if (g.weather && (g.weather.temp != null || g.weather.wind != null) && !g.weather.indoor) info += `<br><b>Weather:</b> ${g.weather.temp != null ? Math.round(g.weather.temp) + '°' : ''}${g.weather.wind != null ? ' · wind ' + Math.round(g.weather.wind) + ' mph' : ''}`;
   Object.entries(g.preds || {}).forEach(([mk, p]) => {
-    info += `<br><b>Model (${MKL[mk]}):</b> expects ${mk === 'ml' ? `${g.home.abbr}'s win % to ${p.pred > 0 ? 'rise' : 'fall'} ${Math.abs(p.pred)} pts` : `the line to move ${p.pred > 0 ? 'up' : 'down'} ${Math.abs(p.pred)}`} by the close → ${p.side} now, expected CLV ${spct(p.exp_clv, 1)} <span style="color:var(--muted)">(${p.cp === 'open' ? 'at open' : p.cp + 'h before tip'})</span>`;
+    info += `<br><b>Model (${MKL[mk]}):</b> expects ${mk === 'ml' ? `${g.home.abbr}'s win % to ${p.pred > 0 ? 'rise' : 'fall'} ${Math.abs(p.pred)} pts` : `the line to move ${p.pred > 0 ? 'up' : 'down'} ${Math.abs(p.pred)}`} by the close → ${p.side} now, expected CLV ${spct(p.exp_clv, 1)} <span style="color:var(--muted)">(${p.cp === 'open' ? 'opening line' : p.cp + 'h before tip'})</span>`;
   });
   if (g.grades) info += `<br><b>Graded at the close:</b> spread ${g.grades.spread || '—'} · total ${g.grades.total || '—'} · ML ${g.grades.ml}`;
   return `<div class="gx">${chart}<div class="info">${info}</div></div>`;
@@ -768,7 +772,7 @@ function renderModelCore(m) {
         <div class="kpi"><div class="k">Learned from</div><div class="v">${(M.n_games || 0).toLocaleString()}</div><div class="s">games · ${(M.by_source || {}).intraday || 0} 15-min + ${(M.by_source || {}).open || 0} open rows</div></div>
       </div></div>`;
   h += `<div class="panel"><h3>Confidence over time <span class="ctv" id="cfv"></span></h3><div class="sub2">After each daily refit: the chance the model's true CLV (after vig) is above zero, from its walk-forward test. 95% = proven.</div><div id="mc1"></div></div>`;
-  h += `<div class="panel"><h3>When to bet <span class="ctv">${E.sweet ? `<span class="gd">${E.sweet === 'open' ? 'At open' : E.sweet + 'h before'}</span><span class="ev">current sweet spot</span>` : '<span class="flat">—</span><span class="ev">needs 30+ calls per time</span>'}</span></h3>
+  h += `<div class="panel"><h3>When to bet <span class="ctv">${E.sweet ? `<span class="gd">${E.sweet === 'open' ? 'Opening line' : E.sweet + 'h before'}</span><span class="ev">${E.sweet === 'open' && D.opens && D.opens[MS] ? 'locks ' + D.opens[MS].text : 'current sweet spot'}</span>` : '<span class="flat">—</span><span class="ev">needs 30+ calls per time</span>'}</span></h3>
       <div class="sub2">Average CLV (after vig) of the model's calls by when the line was read. The best time per sport is where it beats the close by the most. The dotted line is −2.4% = betting with no edge.</div><div id="mc2"></div></div>`;
   h += `<div class="panel"><h3>Accuracy over time</h3><div class="sub2"><span class="gd">Gold</span> = the model's average miss on the move to the close (${MM === 'ml' ? 'win-% points' : 'points'}). <span style="color:var(--muted)">Gray</span> = guessing "no move". Gold under gray = the model is learning something real.</div><div id="mc3"></div></div>`;
   h += `<div class="panel"><h3>What the model weighs</h3><div class="sub2">Current weights (points of predicted line move per unit). Gold bars push the line up, aqua push it down. These are refit every morning on everything stored, so they shift as data piles up.</div><div id="mw"></div></div>`;
@@ -779,7 +783,7 @@ function renderModelCore(m) {
     <p><b>3. Price every game.</b> The fair-line model learns what each of those is worth in points, along with home edge and who's out (a full-time starter, the starting QB or the starting goalie), from every finished game. That gives Cukey its own spread, total and win % (Fair line tab).</p>
     <p><b>4. Learn how lines move.</b> At each checkpoint (open, 48, 24, 12, 6, 3, 1 hours before tip) it asks: how far did the line still move by the close? The main input is the gap between Cukey's fair line and the market: sharp money pushes lines toward the right number. Injury news since the open, momentum, price shading, line size and time to tip go in too. Spreads and totals in points, moneylines in win-% points. Refit every morning.</p>
     <p><b>5. Test honestly.</b> Everything is walk-forward: each test day is predicted by a model trained only on days before it. The score that matters is CLV after vig (no move ≈ −2.4%).</p>
-    <p><b>6. Find the timing.</b> It measures which checkpoint gives the best CLV per sport and market: that's when Cukey locks bets.</p>
+    <p><b>6. Find the timing.</b> It measures which checkpoint gives the best CLV per sport and market: that's when Cukey locks bets, so a sport can have several lock times a day (each market, each tip time). When the opening line is best, it locks at the clock time that sport's lines are usually up, learned from the openings it watches, with a cushion so most lines are posted.</p>
     <p><b>7. Bet only when it's earned.</b> A market locks bets only once its test CLV is positive with real confidence (Medium or better). Then each game gets one look at the sweet spot: if the model expects the line to move against a side (0.5 pts spreads/totals, 0.1 goals NHL totals, 1.5 win-% moneylines) with expected CLV of +0.5% or better after vig, it locks.</p></div>`;
   m.innerHTML = h;
   m.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { MS = b.dataset.s; keep('ck_ms', MS); renderModelCore(m); });
