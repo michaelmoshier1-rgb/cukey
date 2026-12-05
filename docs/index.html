@@ -385,10 +385,9 @@ function tickCountdown() {
   if (!els.length) return;
   const now = new Date(), t = nextBetDate(now);
   if (!t) { els.forEach(e => e.textContent = ''); return; }
-  let sec = Math.max(0, Math.floor((t - now) / 1000));
-  const d = Math.floor(sec / 86400); sec %= 86400;
-  const h = Math.floor(sec / 3600), mi = Math.floor(sec % 3600 / 60), s2 = sec % 60;
-  const txt = (d ? d + 'd ' : '') + `${pad(h)}:${pad(mi)}:${pad(s2)}`;
+  const sec = Math.max(0, Math.floor((t - now) / 1000));
+  const h = Math.floor(sec / 3600), mi = Math.floor(sec % 3600 / 60), s2 = sec % 60;   // hours keep counting past 24 (e.g. 100:05:09)
+  const txt = `${pad(h)}:${pad(mi)}:${pad(s2)}`;
   els.forEach(e => e.textContent = txt);
   if (t - now < 1000) setTimeout(() => { render(); setTimeout(load, 90 * 1000); }, 1200);
 }
