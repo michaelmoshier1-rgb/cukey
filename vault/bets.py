@@ -309,8 +309,9 @@ def bet_day(now):
 
 
 def record_intraday(bets, now):
-    """Today's average CLV (live line before tip, the close after), one point per run, plus expected profit."""
-    day = bet_day(now)
+    """Today's average CLV (live line before tip, the close after), one point per run, plus expected profit.
+    Calendar day (midnight to midnight ET) and only games that start today: future games never count."""
+    day = now.strftime("%Y-%m-%d")
     today = [b for b in bets.values() if b["date"] == day and b["result"] != "void"]
     path = os.path.join(INTRA, f"{day}.json")
     hist = [] if INTRA_RESET == day else load(path, [])
