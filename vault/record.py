@@ -58,6 +58,8 @@ def update_sport(store, sport, now):
                 and (now - parse_t(e["start"])).total_seconds() >= C.FINAL_AFTER_H * 3600:
             sm = espn.summary(sport, e["id"])
             so = espn.odds_full(sm.get("pickcenter")) if sm else None
+            if not so or not (so.get("spread") or so.get("total")):
+                so = espn.core_odds(sport, e["id"]) or so     # no DraftKings line: every sportsbook's, median
             if sm:
                 box = espn.parse_box(sport, sm)
                 if box:
