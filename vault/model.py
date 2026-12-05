@@ -142,7 +142,7 @@ def features(g, sport, mk, cp, cur, rating, fm, avg_total, t_iso):
     return [1.0, gap, nw, move, abs(L - 50) / 10] + cp_d
 
 
-def rows_for(games, sport, mk, ratings, fm):
+def rows_for(games, sport, mk, ratings, fm, fm_at=None):
     """Training rows from closed games: (date, x, y = close minus then, game, cp, market then)."""
     totals = [g["close"]["total"][0] for g in games if (g.get("close") or {}).get("total")]
     avg_total = sum(totals) / len(totals) if totals else None
@@ -156,7 +156,7 @@ def rows_for(games, sport, mk, ratings, fm):
             la, t_iso = _line_at(g, cp)
             if not la or not la.get(mk):
                 continue
-            x = features(g, sport, mk, cp, la[mk], ratings.get(g["id"]), fm, avg_total, t_iso)
+            x = features(g, sport, mk, cp, la[mk], ratings.get(g["id"]), fm_at(g["start"][:10]) if fm_at else fm, avg_total, t_iso)
             if x is None:
                 continue
             out.append(dict(date=g["start"][:10], x=x, y=yc - _level(mk, la[mk]), g=g, cp=cp, cur=la[mk]))
@@ -287,12 +287,13 @@ def status(ev, n_games):
     return "Proven" if p >= 0.95 else "High" if p >= 0.85 else "Medium" if p >= 0.6 else "Low"
 
 
-def train_sport(games, sport, ratings, fm=None):
+def train_sport(games, sport, ratings, fm=None, fm_at=None):
+    """fm_at: the fair model as of each game's date (no hindsight). Training rows and the walk-forward test both use it."""
     out = {}
     for mk in MARKETS:
         if mk == "spread" and not C.SPORTS[sport]["spread"]:
             continue
-        rows, avg_total = rows_for(games, sport, mk, ratings, fm)
+        rows, avg_total = rows_for(games, sport, mk, ratings, fm, fm_at)
         n_games = len({r["g"]["id"] for r in rows})
         res = dict(n_games=n_games, n_rows=len(rows), avg_total=avg_total,
                    by_source=dict(intraday=sum(1 for r in rows if r["cp"] != "open"), open=sum(1 for r in rows if r["cp"] == "open")))
