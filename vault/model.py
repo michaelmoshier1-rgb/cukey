@@ -283,6 +283,31 @@ def train_sport(games, sport, ratings, fm=None):
     return out
 
 
+def predict_at(g, sport, mk, model, rating, cp, fm=None):
+    """What the model would have said at a past checkpoint, from the line it would have seen then."""
+    if not model or not model.get("weights"):
+        return None
+    la, t_iso = _line_at(g, cp)
+    cur = norm(mk, (la or {}).get(mk))
+    if not cur or cur[1] is None or cur[2] is None:
+        return None
+    x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), t_iso)
+    if x is None or len(x) != len(model["weights"]):
+        return None
+    pred = float(np.dot(model["weights"], x))
+    side = side_of(mk, pred)
+    a_side = side in ("home", "over")
+    qa = devig(cur[1], cur[2])
+    q_now = qa if a_side else 1 - qa
+    be = am_prob(cur[1] if a_side else cur[2])
+    if mk == "ml":
+        exp = q_now + abs(pred) / 100 - be
+    else:
+        sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
+        exp = ncdf(nppf(q_now) + abs(pred) / sd) - be
+    return dict(cp=cp, pred=round(pred, 2), side=side, line=cur[0], price=cur[1] if a_side else cur[2], cur=cur, exp_clv=round(exp, 4))
+
+
 def predict_live(g, sport, mk, model, rating, now, fm=None):
     """Prediction for an upcoming game at its current line, or None."""
     if not model or not model.get("weights") or not g.get("snaps"):
