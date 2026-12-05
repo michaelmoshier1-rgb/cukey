@@ -38,6 +38,8 @@ def update_sport(store, sport, now):
             n_new += 1
         rec.update(start=e["start"], home=e["home"], away=e["away"], neutral=e["neutral"],
                    state=e["state"], detail=e["detail"])
+        if e.get("tv"):
+            rec["tv"] = e["tv"]
         odds = e.get("odds")
         if odds and not rec.get("espn_open"):
             rec["espn_open"] = _open_lines(odds)
