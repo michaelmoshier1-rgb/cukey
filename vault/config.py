@@ -28,6 +28,17 @@ RIDGE = 8.0                   # shrinkage: higher = more cautious weights
 SIGNAL_MIN = {"spread": 0.5, "total": 0.5, "ml": 1.5}   # predicted move needed to act (points; moneyline in win-% points)
 SIGNAL_MIN_NHL_TOTAL = 0.1
 SIGNAL_MIN_EXP_CLV = 0.005   # and an expected CLV (after vig) of at least +0.5%
+# "too good to be true" guard, kept loose on purpose: volume and edge are the point, so it only catches outliers
+# (a market far off our number sometimes knows something we don't: late scratch, weather, bad data)
+HARD_MAX_EXP_CLV = 0.15       # always skip above this: almost always bad data
+DEFAULT_MAX_EXP_CLV = 0.10    # until a market's own cap is measured
+DEFAULT_GAP_SD = 0.5          # until measured: skip if our fair line is more than half a game's scoring SD off the market
+DEFAULT_GAP_ML = 20.0         # moneylines: win-% points
+CAP_MIN_CALLS = 150           # test calls needed before a market's cap is measured from its own results
+CAP_MAX_CUT = 0.10            # a measured cap never cuts more than the top 10% of gaps
+STEAM_WINDOW_MIN = 30         # hold a bet if the line jumped this recently with no injury news we can see
+STEAM_MOVE = {"spread": 2.5, "total": 3.0, "ml": 6.0}   # points (moneyline: win-% points)
+STEAM_MOVE_NHL_TOTAL = 0.5
 EVAL_DAYS = 45
 DEFAULT_LOCK_CP = 6           # until a sport's sweet spot is measured, bets lock 6 hours before tip
 UNIT = 1.0
