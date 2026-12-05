@@ -64,7 +64,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None):
                              side=p["side"], line=p["line"], price=p["price"], cur=p["cur"], pred=p["pred"], edge=p["exp_clv"],
                              start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
                              away=g["away"]["abbr"], home=g["home"]["abbr"], away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"),
-                             units=C.UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
+                             tv=g.get("tv"), units=C.UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             made += 1
     return made
 
@@ -74,6 +74,8 @@ def update(bets, games_by_id, now):
         g = games_by_id.get((b["sport"], b["gid"]))
         if not g:
             continue
+        if g.get("tv") and not b.get("tv"):
+            b["tv"] = g["tv"]
         cl = norm(b["mkt"], (g.get("close") or {}).get(b["mkt"]))
         if cl and not b["close_final"]:
             c = clv_of(b["mkt"], b["sport"], b["side"], b["cur"], cl)
