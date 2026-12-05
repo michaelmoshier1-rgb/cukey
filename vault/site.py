@@ -38,7 +38,7 @@ def coverage(games):
                 over=pct(tot), avg_spread_move=round(sum(moves) / len(moves), 2) if moves else None, n_ats=len(sp), n_tot=len(tot))
 
 
-def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today=None, fairs=None, tables=None, oinfo=None):
+def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today=None, fairs=None, tables=None, oinfo=None, skips=None):
     oinfo = oinfo or {sp: OP.DEFAULT[sp] for sp in C.ORDER}
     fairs, tables = fairs or {}, tables or {}
     t0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -111,6 +111,22 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
                         e["live_sports"].append(sp)
     for e in planned.values():
         e["games"] = len(e["games"])
+    sk = list((skips or {}).values())
+    out["skips"] = sorted([s for s in sk if s["at"] >= cutoff], key=lambda s: s["at"], reverse=True)[:200]
+    summ = {}
+    for s in sk:
+        e = summ.setdefault(f"{s['sport']}|{s['mkt']}", dict(n=0, clv=[], units=0.0, graded=0))
+        e["n"] += 1
+        if s.get("clv") is not None and s.get("close_final"):
+            e["clv"].append(s["clv"])
+        if s["result"] in ("win", "loss", "push"):
+            e["graded"] += 1
+            e["units"] += s.get("profit") or 0
+    out["skip_summary"] = {k: dict(n=v["n"], graded=v["graded"], units=round(v["units"], 2),
+                                   clv=round(sum(v["clv"]) / len(v["clv"]), 4) if v["clv"] else None) for k, v in summ.items()}
+    out["guard"] = dict(hard=C.HARD_MAX_EXP_CLV, max=C.DEFAULT_MAX_EXP_CLV, gap_sd=C.DEFAULT_GAP_SD, gap_ml=C.DEFAULT_GAP_ML,
+                        min_calls=C.CAP_MIN_CALLS, max_cut=C.CAP_MAX_CUT, steam_min=C.STEAM_WINDOW_MIN, steam=C.STEAM_MOVE,
+                        sd={sp: [C.SPORTS[sp]["sd"], C.SPORTS[sp]["sd_tot"]] for sp in C.ORDER})
     out["opens"] = {sp: dict(oinfo.get(sp) or OP.DEFAULT[sp], text=OP.describe(oinfo.get(sp) or OP.DEFAULT[sp])) for sp in C.ORDER}
     out["planned"] = sorted(planned.values(), key=lambda e: e["slot"])
     out["locks"] = locks
