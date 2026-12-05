@@ -92,6 +92,29 @@ def as_lines(row):
     return out
 
 
+def repair_signs(store, sports):
+    """One time: fix stored spreads ESPN reported with the sign flipped (see espn.fix_spread_sign); regrade them."""
+    from .espn import fix_spread_sign
+    n = 0
+    for sp in sports:
+        for g in store.all(sp):
+            ch = False
+            for src in ("espn_open", "espn_close", "close"):
+                o = g.get(src) or {}
+                if o.get("spread") and o.get("ml"):
+                    f = fix_spread_sign(o["spread"], o["ml"])
+                    if f is not o["spread"]:
+                        o["spread"], ch = f, True
+            if ch:
+                r = g.get("result") or {}
+                if r.get("hs") is not None and g.get("close"):
+                    g["grades"] = grade({k: v for k, v in g["close"].items() if k in ("spread", "total", "ml")}, r["hs"], r["as"])
+                store.put(sp, g)
+                n += 1
+    store.flush()
+    return n
+
+
 def grade(lines, hs, as_):
     out = {}
     if "spread" in lines:
