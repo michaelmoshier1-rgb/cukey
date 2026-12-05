@@ -99,7 +99,7 @@ def main(argv=None):
             r = B.realign(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp])
             if any(r.values()):
                 log(sp, "realigned:", r)
-        B.INTRA_RESET = B.bet_day(now)
+        B.INTRA_RESET = now.strftime("%Y-%m-%d")
         state["realigned_v2"] = now.isoformat(timespec="minutes")
     locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp], skips) for sp in C.ORDER)
     dropped = B.dedupe(bets, models)
