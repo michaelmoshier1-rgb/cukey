@@ -51,6 +51,62 @@ def ready(md):
     return isinstance(md, dict) and bool(md.get("weights")) and md.get("status") in BET_STATUSES
 
 
+SKIPS = os.path.join(C.DATA, "skips.json")
+
+
+def guard(sport, mk, md, p):
+    """Loose "too good to be true" check. Returns a reason to skip, or None to bet. Only catches outliers:
+    edges past a hard ceiling, or a gap to the market past this market's measured cap (or a wide default until measured)."""
+    e = p.get("exp_clv") or 0
+    if e > C.HARD_MAX_EXP_CLV:
+        return f"edge +{e * 100:.1f}% is past the +{C.HARD_MAX_EXP_CLV * 100:.0f}% ceiling: likely bad data or news we can't see"
+    cap = (((md or {}).get("eval") or {}).get("cap")) or {}
+    gap = abs(p.get("gap") or 0)
+    if cap.get("measured"):
+        if cap.get("gap") is not None and gap > cap["gap"]:
+            return f"{gap:g} off the market, past this market's measured cap of {cap['gap']:g} (its biggest gaps lose CLV)"
+        return None
+    if e > C.DEFAULT_MAX_EXP_CLV:
+        return f"edge +{e * 100:.1f}% is past the +{C.DEFAULT_MAX_EXP_CLV * 100:.0f}% starting cap (this market's own cap isn't measured yet)"
+    lim = C.DEFAULT_GAP_ML if mk == "ml" else C.DEFAULT_GAP_SD * (C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"])
+    if gap > lim:
+        return f"{gap:g} off the market, past the starting cap of {lim:.1f} (this market's own cap isn't measured yet)"
+    return None
+
+
+def steam(g, sport, mk, now):
+    """True if the line jumped hard in the last half hour while the injury report didn't change: wait it out."""
+    s = g.get("snaps") or []
+    cut = (now - timedelta(minutes=C.STEAM_WINDOW_MIN)).isoformat(timespec="minutes")
+    before = [x for x in s if x[0] <= cut]
+    if not before:
+        return False
+    a, b = cur_of(before[-1], mk), cur_of(s[-1], mk)
+    if not a or not b:
+        return False
+    if mk == "ml":
+        from .util import devig
+        mv = abs(devig(b[1], b[2]) - devig(a[1], a[2])) * 100
+    else:
+        mv = abs((b[0] or 0) - (a[0] or 0))
+    lim = C.STEAM_MOVE_NHL_TOTAL if (sport == "nhl" and mk == "total") else C.STEAM_MOVE[mk]
+    if mv < lim:
+        return False
+    news = [r for r in (g.get("inj") or []) if r[0] > cut]
+    return not news
+
+
+def _skip(skips, key, sport, g, mk, p, reason, now):
+    if skips is None or key in skips:
+        return
+    tip = parse_t(g["start"])
+    skips[key] = dict(key=key, sport=sport, gid=g["id"], mkt=mk, side=p["side"], line=p["line"], price=p["price"], cur=p["cur"],
+                      pred=p["pred"], edge=p["exp_clv"], gap=p.get("gap"), reason=reason, at=now.isoformat(timespec="minutes"),
+                      start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
+                      away=g["away"]["abbr"], home=g["home"]["abbr"], units=C.UNIT, clv=None, live_clv=None, close_final=False,
+                      close=None, result="pending", profit=None, graded_at=None)
+
+
 PAIR = {"spread": "ml", "ml": "spread"}     # same-team markets: never hold both on one side
 
 
@@ -64,7 +120,7 @@ def _floor15(t):
     return t.replace(minute=t.minute - t.minute % 15, second=0, microsecond=0)
 
 
-def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=None):
+def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=None, skips=None):
     """Each game/market gets one look at its sport's lock time. A team's spread and moneyline are never both bet:
     if both qualify on the same team, only the market with the more reliable model (then the bigger edge) locks,
     and a less reliable market waits for the more reliable one's look before it decides."""
@@ -102,9 +158,15 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
             todo.append(mk)
         cands = []
         for mk in todo:
+            if steam(g, sport, mk, now):
+                continue                            # line just jumped with no news we can see: look again next run
             checked[key(mk)] = stamp                # this game/market gets exactly one look
             p = predict_live(g, sport, mk, live[mk], ratings.get(g["id"]), now, fm)
             if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] is None or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
+                continue
+            why = guard(sport, mk, live[mk], p)
+            if why:
+                _skip(skips, key(mk), sport, g, mk, p, why, now)
                 continue
             cands.append((mk, p))
         keep = []
@@ -140,8 +202,8 @@ def realign(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=No
     live = {mk: md for mk, md in (models or {}).items() if ready(md)}
     out = dict(removed=[], relocked=[], skipped=[])
     for g in games:
-        if g.get("state") != "pre" or parse_t(g["start"]) <= now:
-            continue
+        if (g.get("result") or {}).get("hs") is not None or g.get("state") in ("final", "off"):
+            continue                                # only games without a final result yet (upcoming or in progress)
         tip = parse_t(g["start"])
         cands = []
         for mk, md in live.items():
@@ -163,6 +225,9 @@ def realign(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=No
             p = predict_at(g, sport, mk, md, ratings.get(g["id"]), cp, fm)
             if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
                 out["skipped"].append(k)
+                continue
+            if guard(sport, mk, md, p):
+                out["skipped"].append(k + " (too big)")
                 continue
             cands.append((mk, md, cp, sl, p))
         keep = []
@@ -263,6 +328,14 @@ def record_intraday(bets, now):
 
 def load_all():
     return load(PATH, {}), load(CHECKED, {})
+
+
+def load_skips():
+    return load(SKIPS, {})
+
+
+def save_skips(skips):
+    save(SKIPS, skips)
 
 
 def save_all(bets, checked):
