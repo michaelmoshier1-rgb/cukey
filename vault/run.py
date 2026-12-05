@@ -90,6 +90,7 @@ def main(argv=None):
 
     oinfo = {sp: OP.learn(allg[sp], sp) for sp in C.ORDER}
     bets, checked = B.load_all()
+    skips = B.load_skips()
     if not state.get("realigned_v1"):           # one time: move first-run bets to the model's real lock times
         for sp in C.ORDER:
             r = B.realign(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp])
@@ -97,11 +98,13 @@ def main(argv=None):
                 log(sp, "realigned:", r)
         B.INTRA_RESET = B.bet_day(now)
         state["realigned_v1"] = now.isoformat(timespec="minutes")
-    locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp]) for sp in C.ORDER)
+    locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp], skips) for sp in C.ORDER)
     dropped = B.dedupe(bets, models)
     if dropped:
         log("same-team spread/ML pairs: dropped", dropped)
     B.update(bets, by_id, now)
+    B.update(skips, by_id, now)                 # skipped bets are graded too: were the skips right?
+    B.save_skips(skips)
     clv_today = B.record_intraday(bets, now)
     B.save_all(bets, checked)
     log(f"bets: {locked} locked this run, {len(bets)} total")
@@ -111,7 +114,7 @@ def main(argv=None):
         state["exported"] = today
         log("exports written")
 
-    site.build(now, allg, ratings, {sp: m for sp, m in models.items()}, history, sig, report, bets, clv_today, fairs, tables, oinfo)
+    site.build(now, allg, ratings, {sp: m for sp, m in models.items()}, history, sig, report, bets, clv_today, fairs, tables, oinfo, skips)
     state["last_run"] = now.isoformat(timespec="minutes")
     save(STATE, state, compact=False)
 
