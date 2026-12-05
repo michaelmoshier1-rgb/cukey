@@ -1,6 +1,11 @@
 name: backfill
 on:
   workflow_dispatch:
+    inputs:
+      sports:
+        description: "Sports to backfill, space-separated (blank = all): nfl ncaaf nba ncaab nhl"
+        required: false
+        default: ""
 permissions:
   contents: write
 concurrency:
@@ -9,7 +14,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,11 +23,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - name: Backfill this season (scores + DraftKings open/close)
+      - name: Backfill seasons (scores, box scores, DraftKings open/close; NCAAF gaps from CollegeFootballData)
         env:
           TZ: America/New_York
+          CFBD_KEY: ${{ secrets.CFBD_KEY }}
         run: |
-          python -m vault.backfill
+          python -m vault.backfill ${{ github.event.inputs.sports }}
           python -m vault.run --retrain
       - name: Save
         run: |
