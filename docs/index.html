@@ -271,11 +271,11 @@ async function getJ() {
 // ---- bets (Bet Log / Results / Plays all read these) ----
 function betText(b) {
   return b.mkt === 'spread' ? `${b.side === 'home' ? b.home : b.away} ${fmtLine(b.side === 'home' ? b.line : -b.line)}`
-    : b.mkt === 'ml' ? `${b.side === 'home' ? b.home : b.away} ML` : `${b.side === 'over' ? 'O' : 'U'} ${b.line}`;
+    : b.mkt === 'ml' ? `${b.side === 'home' ? b.home : b.away} ${fmtOdds(b.price)}` : `${b.away}/${b.home} ${b.side === 'over' ? 'O' : 'U'} ${b.line}`;
 }
 function combined() {
   return ((D_ && D_.bets) || []).map(b => ({...b, src: 'o', start_et: b.start, text: betText(b),
-    tag: `${lbl(b.sport)}${b.mkt === 'total' ? ' total' : b.mkt === 'ml' ? ' ML' : ''} · ${b.game}`, live: {clv: b.live_clv}}));
+    tag: lbl(b.sport), tv: b.tv ? [b.tv] : [], live: {clv: b.live_clv}}));
 }
 
 // ---- lock times: every bet locks at its sport's lock time before tip (15-min grid) ----
