@@ -24,6 +24,11 @@ ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl"]
 # last season, backfilled once so every model trains on a full year before it's tested on this one
 PREV_SEASON = {"nfl": ("2025-09-01", "2026-02-15"), "ncaaf": ("2025-08-20", "2026-01-25"), "nba": ("2025-10-15", "2026-06-30"),
                "ncaab": ("2025-11-01", "2026-04-10"), "nhl": ("2025-10-01", "2026-06-30")}
+# sports that never bet (still recorded, rated and tested) until lifted here
+HOLD_SPORTS = {"nfl": "ESPN's NFL openers are early lookahead lines, not the Sunday-night opener you could actually bet. "
+                      "Held until Cukey's own recorded NFL lines prove an edge."}
+# sports whose ESPN 'opening' line can't be trusted: the model learns openers only from lines Cukey watched open itself
+NO_ESPN_OPEN = {"nfl"}
 # share of each team's rating kept over the offseason (the rest regresses to average): rosters turn over
 CARRYOVER = {"nfl": 0.67, "ncaaf": 0.5, "nba": 0.75, "ncaab": 0.5, "nhl": 0.65}
 
