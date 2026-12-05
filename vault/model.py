@@ -223,7 +223,7 @@ def threshold(sport, mk):
 def evaluate(rows, sport, mk):
     """Walk-forward test over the last EVAL_DAYS days that have rows."""
     days = sorted({r["date"] for r in rows})
-    test_days = days[-C.EVAL_DAYS:]
+    test_days = days[-C.EVAL_DAYS_SPORT.get(sport, C.EVAL_DAYS):]
     preds = []
     for d in test_days:
         train = [r for r in rows if r["date"] < d]
