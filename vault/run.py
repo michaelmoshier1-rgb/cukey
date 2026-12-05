@@ -1,7 +1,7 @@
 """One run (every 15 minutes): record lines -> lock closes -> grade -> ratings -> model (daily refit) -> signals -> page."""
 import os, sys, traceback
 
-from . import bets as B, config as C, export, fair as F, model, news, ratings as R, record, signals, site
+from . import bets as B, config as C, export, fair as F, model, news, opens as OP, ratings as R, record, signals, site
 from .store import Store
 from .util import load, now_et, save, ymd
 
@@ -83,8 +83,12 @@ def main(argv=None):
     signals.save_all(sig)
     log(f"signals: {made} new, {len(sig)} total")
 
+    oinfo = {sp: OP.learn(allg[sp], sp) for sp in C.ORDER}
     bets, checked = B.load_all()
-    locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp)) for sp in C.ORDER)
+    locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp]) for sp in C.ORDER)
+    dropped = B.dedupe(bets, models)
+    if dropped:
+        log("same-team spread/ML pairs: dropped", dropped)
     B.update(bets, by_id, now)
     clv_today = B.record_intraday(bets, now)
     B.save_all(bets, checked)
@@ -95,7 +99,7 @@ def main(argv=None):
         state["exported"] = today
         log("exports written")
 
-    site.build(now, allg, ratings, {sp: m for sp, m in models.items()}, history, sig, report, bets, clv_today, fairs, tables)
+    site.build(now, allg, ratings, {sp: m for sp, m in models.items()}, history, sig, report, bets, clv_today, fairs, tables, oinfo)
     state["last_run"] = now.isoformat(timespec="minutes")
     save(STATE, state, compact=False)
 
