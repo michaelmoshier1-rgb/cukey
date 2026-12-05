@@ -49,7 +49,7 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
         games = allg[sp]
         out["coverage"][sp] = coverage(games)
         rows = []
-        horizon = now + timedelta(days=C.SPORTS[sp]["ahead"] + 1)
+        horizon = now + timedelta(days=(C.SPORTS[sp]["ahead"] if sp in ("nfl", "ncaaf") else 2) + 1)
         for g in sorted(games, key=lambda g: g["start"]):
             st = parse_t(g["start"])
             if st < t0 or st > horizon:
@@ -79,25 +79,34 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
     out["day_reset_hour"] = C.DAY_RESET_HOUR
     out["unit"] = C.UNIT
     # lock schedule: when each sport/market's upcoming games will be checked
+    # lock schedule for every market (each at its own measured sweet spot, so it moves as the model learns).
+    # live = at least one market at that time is proven enough to actually lock bets
     planned, locks = {}, {}
     for sp in C.ORDER:
         for mk, md in (models.get(sp) or {}).items():
-            if not ready(md):
+            if not isinstance(md, dict) or "status" not in md:
                 continue
             cp = lock_cp(md)
-            locks.setdefault(sp, {})[mk] = cp
+            live = ready(md)
+            locks.setdefault(sp, {})[mk] = dict(cp=cp, live=live, status=md.get("status"))
             if cp == "open":
                 continue
             for g in allg[sp]:
                 if g.get("state") != "pre":
                     continue
                 st = slot_of(g["start"], cp)
-                if st <= now - timedelta(minutes=15) or st > now + timedelta(days=2):
+                if st <= now - timedelta(minutes=15):
                     continue
                 k = st.isoformat(timespec="minutes")
-                e = planned.setdefault(k, {"slot": k, "sports": {}, "games": 0})
+                e = planned.setdefault(k, {"slot": k, "sports": {}, "live_sports": [], "games": set(), "live": False})
                 e["sports"][sp] = e["sports"].get(sp, 0) + 1
-                e["games"] += 1
+                e["games"].add((sp, g["id"]))
+                if live:
+                    e["live"] = True
+                    if sp not in e["live_sports"]:
+                        e["live_sports"].append(sp)
+    for e in planned.values():
+        e["games"] = len(e["games"])
     out["planned"] = sorted(planned.values(), key=lambda e: e["slot"])
     out["locks"] = locks
     save(os.path.join(C.DOCS, "data.json"), out)
