@@ -367,12 +367,10 @@ function render() {
   if (TAB === 'log') return renderLog(m, Dd);
   if (TAB === 'model') return renderModel(m);
   const all = (D_.bets || []), bySlot = k => all.filter(b => slotKey(b.slot) === k);
-  // bets for today's games that locked on an earlier day (e.g. Sunday's opening lines) show under that lock time first
-  const inT = k => inDay(new Date(k), Dd) || inDay(new Date(k), addDays(Dd, 1));
-  const early = [...new Set(all.filter(b => b.date === Dd && !inT(slotKey(b.slot))).map(b => slotKey(b.slot)))].sort()
-    .map(k => ({key: k, who: [...new Set(bySlot(k).map(b => lbl(b.sport)))]}));
-  const slots = early.concat(daySlots(Dd), daySlots(addDays(Dd, 1))).map(s => ({s, it: s.key && early.some(e => e.key === s.key) ? bySlot(s.key).filter(b => b.date === Dd) : bySlot(s.key)}));
-  const ran = slots.filter(o => now >= slotTime(o.s.key)), nx = nextSlot(now), ahead = nx ? [{s: nx, it: []}] : [];
+  // a lock window stays up (with all its plays) until the last of its games has started, whatever day it locked
+  const keys = [...new Set(all.filter(b => new Date(b.start) > now).map(b => slotKey(b.slot)))].filter(k => slotTime(k) <= now).sort();
+  const ran = keys.map(k => ({s: {key: k, who: SPORT_KEYS.filter(sp => bySlot(k).some(b => b.sport === sp)).map(lbl)}, it: bySlot(k)}));
+  const nx = nextSlot(now), ahead = nx ? [{s: nx, it: []}] : [];
   let h = `<div style="height:8px"></div>` + ran.map(o => slotHTML(o.s, o.it, now)).join('');
   if (ahead.length) h += `<div class="sec" style="margin-top:${ran.length ? 34 : 4}px">Up next</div>` + ahead.map(o => slotHTML(o.s, o.it, now)).join('');
   if (!ran.length && !ahead.length) h += `<div class="panel"><div class="empty">No lock times scheduled yet. They appear once a sport's model is trained and games are on the board.</div></div>`;
