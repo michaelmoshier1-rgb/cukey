@@ -115,7 +115,17 @@ def parse_event(ev):
     name = str(st.get("name") or "")
     state = "final" if st.get("completed") else ("off" if ("POSTPONED" in name or "CANCEL" in name)
                                                  else ("live" if st.get("state") == "in" else "pre"))
-    return dict(id=str(ev["id"]), start=parse_t(ev["date"]).isoformat(timespec="minutes"),
+    tv = None
+    for b in comp.get("broadcasts") or []:
+        if b.get("names"):
+            tv = b["names"][0]
+            break
+    if not tv:
+        for b in comp.get("geoBroadcasts") or []:
+            tv = dget(b, "media", "shortName")
+            if tv:
+                break
+    return dict(tv=tv, id=str(ev["id"]), start=parse_t(ev["date"]).isoformat(timespec="minutes"),
                 home=team(H), away=team(A), neutral=bool(comp.get("neutralSite")), state=state,
                 detail=st.get("shortDetail") or "", hs=num(H.get("score")), as_=num(A.get("score")),
                 odds=odds_full(comp.get("odds")))
