@@ -21,6 +21,12 @@ SPORTS = {
 }
 ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl"]
 
+# last season, backfilled once so every model trains on a full year before it's tested on this one
+PREV_SEASON = {"nfl": ("2025-09-01", "2026-02-15"), "ncaaf": ("2025-08-20", "2026-01-25"), "nba": ("2025-10-15", "2026-06-30"),
+               "ncaab": ("2025-11-01", "2026-04-10"), "nhl": ("2025-10-01", "2026-06-30")}
+# share of each team's rating kept over the offseason (the rest regresses to average): rosters turn over
+CARRYOVER = {"nfl": 0.67, "ncaaf": 0.5, "nba": 0.75, "ncaab": 0.5, "nhl": 0.65}
+
 # ---- model ----
 CHECKPOINTS = ["open", 48, 24, 12, 6, 3, 1]   # when the model looks at a line: at open, then N hours before tip
 MIN_TRAIN_GAMES = 150         # per sport/market before the model makes calls
