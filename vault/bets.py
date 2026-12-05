@@ -125,6 +125,8 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
     if both qualify on the same team, only the market with the more reliable model (then the bigger edge) locks,
     and a less reliable market waits for the more reliable one's look before it decides."""
     made, stamp = 0, now.isoformat(timespec="minutes")
+    if sport in C.HOLD_SPORTS:
+        return 0
     live = {mk: md for mk, md in (models or {}).items() if ready(md)}
     oinfo = oinfo or OP.DEFAULT[sport]
     for g in games:
@@ -199,7 +201,7 @@ def realign(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=No
       lock time already past -> the decision is redone with the line the model would have seen then
                                 (DraftKings' opener for opening-line markets, or the reading at that hour)."""
     oinfo = oinfo or OP.DEFAULT[sport]
-    live = {mk: md for mk, md in (models or {}).items() if ready(md)}
+    live = {} if sport in C.HOLD_SPORTS else {mk: md for mk, md in (models or {}).items() if ready(md)}
     out = dict(removed=[], relocked=[], skipped=[])
     for g in games:
         if (g.get("result") or {}).get("hs") is not None or g.get("state") in ("final", "off"):
