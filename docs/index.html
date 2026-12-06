@@ -770,7 +770,7 @@ function renderModelCore(m) {
       <div class="kpis" style="margin:8px 0 0">
         <div class="kpi"><div class="k">Test CLV</div><div class="v ${cls(E.clv)}">${spct(E.clv)}</div><div class="s">${E.clv_n || 0} calls · after vig</div></div>
         <div class="kpi"><div class="k">Direction right</div><div class="v">${pct(E.hit, 0)}</div><div class="s">when it calls a move</div></div>
-        <div class="kpi"><div class="k">Move error</div><div class="v">${E.mae_model ?? '—'}</div><div class="s">pts vs ${E.mae_naive ?? '—'} guessing "no move"</div></div>
+        <div class="kpi"><div class="k">Move error</div><div class="v">${E.mae_model ?? '—'}</div><div class="s">pts vs ${E.mae_naive ?? '—'} guessing "no move"${E.trust != null ? ` · trust ${E.trust.toFixed(2)}×` : ''}</div></div>
         <div class="kpi"><div class="k">Learned from</div><div class="v">${(M.n_games || 0).toLocaleString()}</div><div class="s">games · ${(M.by_source || {}).intraday || 0} 15-min + ${(M.by_source || {}).open || 0} open rows</div></div>
       </div></div>`;
   { const G = D.guard || {}, cap = E.cap || {}, ss = (D.skip_summary || {})[MS + '|' + MM] || {n: 0}, sl = (D.skips || []).filter(s => s.sport === MS && s.mkt === MM).slice(0, 5);
@@ -786,7 +786,7 @@ function renderModelCore(m) {
       ${sl.map(s => `<div class="drow"><span>${s.game} · <span class="gd">${s.mkt === 'ml' ? (s.side === 'home' ? s.home : s.away) + ' ' + fmtOdds(s.price) : s.mkt === 'spread' ? (s.side === 'home' ? s.home : s.away) + ' ' + fmtLine(s.side === 'home' ? s.line : -s.line) : (s.side === 'over' ? 'O ' : 'U ') + s.line}</span><span class="rec" style="display:block;margin:2px 0 0;white-space:normal">${s.reason}</span></span><b class="${s.clv == null ? '' : cls(s.clv)}">${s.clv == null ? 'pending' : spct(s.clv, 1)}</b></div>`).join('')}</div>`; }
   h += `<div class="panel"><h3>Confidence over time <span class="ctv" id="cfv"></span></h3><div class="sub2">After each daily refit: the chance the model's true CLV (after vig) is above zero, from its walk-forward test. 95% = proven.</div><div id="mc1"></div></div>`;
   h += `<div class="panel"><h3>When to bet <span class="ctv">${E.sweet ? `<span class="gd">${E.sweet === 'open' ? 'Opening line' : E.sweet + 'h before'}</span><span class="ev">${E.sweet === 'open' && D.opens && D.opens[MS] ? 'locks ' + D.opens[MS].text : 'current sweet spot'}</span>` : '<span class="flat">—</span><span class="ev">needs 30+ calls per time</span>'}</span></h3>
-      <div class="sub2">Average CLV (after vig) of the model's calls by when the line was read. The best time per sport is where it beats the close by the most. The dotted line is −2.4% = betting with no edge.</div><div id="mc2"></div></div>`;
+      <div class="sub2">Bars: average CLV (after vig) of the model's calls by when the line was read; the gold bar is the lock time, picked as the best CLV even after allowing for noise (needs 30+ calls). The dotted line is −2.4% = betting with no edge. <span style="color:var(--aqua)">→ us</span>: across every game, bet or not, the share of the gap between the market and Cukey's fair line that closed by tip from that time (100% = the line moved all the way to our number). Re-measured daily from every 15-minute reading.</div><div id="mc2"></div></div>`;
   h += `<div class="panel"><h3>Accuracy over time</h3><div class="sub2"><span class="gd">Gold</span> = the model's average miss on the move to the close (${MM === 'ml' ? 'win-% points' : 'points'}). <span style="color:var(--muted)">Gray</span> = guessing "no move". Gold under gray = the model is learning something real.</div><div id="mc3"></div></div>`;
   h += `<div class="panel"><h3>What the model weighs</h3><div class="sub2">Current weights (points of predicted line move per unit). Gold bars push the line up, aqua push it down. These are refit every morning on everything stored, so they shift as data piles up.</div><div id="mw"></div></div>`;
   h += `<div class="panel"><h3>How the weights are changing</h3><div class="sub2">Each line is one factor's weight after every daily refit. Flat lines = the model has settled; drifting lines = it's still learning.</div><div id="mc4"></div><div class="legend2" id="mc4l"></div></div>`;
@@ -840,17 +840,22 @@ function drawMulti(id, rows, series, fmt) {
 function drawCp(id, cps, sweet) {
   const order = (D.checkpoints || []).filter(k => cps[k]);
   if (!order.length) return noData(id, 'Needs closed calls at each time of day: fills in as 15-minute data builds up.');
-  const W = 600, H = 170, L = 40, R = 10, T = 14, B = 34, vals = order.map(k => cps[k].clv);
+  const W = 600, H = 196, L = 40, R = 10, T = 14, B = 60, vals = order.map(k => cps[k].clv).filter(v => v != null);
   const m = Math.max(.03, ...vals.map(Math.abs)) * 1.15, y = v => T + (H - T - B) * (1 - (v + m) / (2 * m));
-  const slot = (W - L - R) / order.length, bw = Math.min(46, slot * .6);
+  const slot = (W - L - R) / order.length, bw = Math.min(40, slot * .6);
   let g = [m * .66, 0, -m * .66].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? '#555' : '#2a2a2a'}"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${v === 0 ? '0%' : spct(v, 1)}</text>`).join('');
   g += `<line x1="${L}" x2="${W - R}" y1="${y(-.0238)}" y2="${y(-.0238)}" stroke="#8a8a8a" stroke-dasharray="2 5"/>`;
+  g += `<text x="${L - 6}" y="${H - 31}" text-anchor="end">calls</text><text x="${L - 6}" y="${H - 6}" text-anchor="end" style="fill:var(--aqua)">→ us</text>`;
   order.forEach((k, i) => {
-    const v = cps[k].clv, cx = L + slot * (i + .5), top = Math.min(y(0), y(v)), hh = Math.max(2, Math.abs(y(v) - y(0)));
-    const col = k === sweet ? 'var(--gold)' : v >= 0 ? 'var(--green)' : 'var(--red)';
-    g += `<rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${hh}" rx="4" fill="${col}" fill-opacity="${k === sweet ? 1 : .8}"/>`;
-    g += `<text x="${cx}" y="${v >= 0 ? top - 4 : top + hh + 11}" text-anchor="middle" style="fill:${col};font-weight:700">${spct(v, 1)}</text>`;
-    g += `<text x="${cx}" y="${H - 18}" text-anchor="middle">${k === 'open' ? 'open' : k + 'h'}</text><text x="${cx}" y="${H - 5}" text-anchor="middle">${cps[k].n}</text>`;
+    const c = cps[k], v = c.clv, cx = L + slot * (i + .5);
+    if (v != null) {
+      const top = Math.min(y(0), y(v)), hh = Math.max(2, Math.abs(y(v) - y(0)));
+      const col = k === sweet ? 'var(--gold)' : v >= 0 ? 'var(--green)' : 'var(--red)';
+      g += `<rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${hh}" rx="4" fill="${col}" fill-opacity="${k === sweet ? 1 : .8}"/>`;
+      g += `<text x="${cx}" y="${v >= 0 ? top - 4 : top + hh + 11}" text-anchor="middle" style="fill:${col};font-weight:700">${spct(v, 1)}</text>`;
+    }
+    g += `<text x="${cx}" y="${H - 44}" text-anchor="middle">${k === 'open' ? 'open' : k + 'h'}</text><text x="${cx}" y="${H - 31}" text-anchor="middle">${c.n || 0}</text>`;
+    g += `<text x="${cx}" y="${H - 6}" text-anchor="middle" style="fill:var(--aqua)">${c.conv == null ? '—' : Math.round(c.conv * 100) + '%'}</text>`;
   });
   document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;
 }
