@@ -15,6 +15,8 @@ DEFAULT = {   # ET. football: weekday the week's lines go up (6 = Sunday); other
     "nba":   dict(mode="offset", day=1, clock="21:15"),
     "ncaab": dict(mode="offset", day=1, clock="22:15"),
     "nhl":   dict(mode="offset", day=1, clock="21:15"),
+    "atp":   dict(mode="offset", day=1, clock="21:45"),   # Kalshi lists the next day's matches in the evening
+    "wta":   dict(mode="offset", day=1, clock="21:45"),
 }
 
 
