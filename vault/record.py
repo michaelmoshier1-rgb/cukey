@@ -25,6 +25,9 @@ def _cur_lines(odds):
 
 
 def update_sport(store, sport, now):
+    if C.SPORTS[sport].get("tennis"):
+        from . import kalshi
+        return kalshi.update(store, sport, now)
     cfg = C.SPORTS[sport]
     d0 = (now - timedelta(days=1)).date()
     d1 = (now + timedelta(days=cfg["ahead"])).date()
