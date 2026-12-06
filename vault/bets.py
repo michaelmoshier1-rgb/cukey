@@ -86,7 +86,10 @@ def steam(g, sport, mk, now):
         return False
     if mk == "ml":
         from .util import devig
-        mv = abs(devig(b[1], b[2]) - devig(a[1], a[2])) * 100
+        qa_, qb_ = devig(a[1], a[2]), devig(b[1], b[2])
+        if qa_ is None or qb_ is None:
+            return False
+        mv = abs(qb_ - qa_) * 100
     else:
         mv = abs((b[0] or 0) - (a[0] or 0))
     lim = C.STEAM_MOVE_NHL_TOTAL if (sport == "nhl" and mk == "total") else C.STEAM_MOVE[mk]
