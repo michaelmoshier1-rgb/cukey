@@ -121,6 +121,21 @@ def _open(g, mk):
     return q * 100 if q is not None else None
 
 
+def eff_level(mk, sport, cur):
+    """The market's number with the price folded in, in points. A total of 6.5 with the over at -130 is really ~6.7:
+    the median the prices imply (line + SD x z of the no-vig over %). Spreads likewise for the home margin (as a
+    home line). Moneylines are already no-vig win %. So a move from -110 to -130 on the same number counts as a move."""
+    if mk == "ml":
+        return _level(mk, cur)
+    if not cur or cur[0] is None or cur[1] is None or cur[2] is None:
+        return None
+    q = devig(cur[1], cur[2])
+    if q is None or not 0 < q < 1:
+        return cur[0]
+    sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
+    return cur[0] + sd * nppf(q) if mk == "total" else cur[0] - sd * nppf(q)
+
+
 def _level(mk, cur):
     if mk == "ml":
         q = devig(cur[1], cur[2]) if cur else None
@@ -181,7 +196,8 @@ def rows_for(games, sport, mk, ratings, fm, fm_at=None):
             x = features(g, sport, mk, cp, la[mk], ratings.get(g["id"]), fm_at(g["start"][:10]) if fm_at else fm, avg_total, t_iso)
             if x is None:
                 continue
-            out.append(dict(date=g["start"][:10], x=x, y=yc - _level(mk, la[mk]), g=g, cp=cp, cur=la[mk]))
+            out.append(dict(date=g["start"][:10], x=x, y=yc - _level(mk, la[mk]), g=g, cp=cp, cur=la[mk],
+                            mat=min((ratings.get(g["id"]) or {}).get("games", 0), 20) / 20))
     return out, avg_total
 
 
@@ -278,16 +294,31 @@ def evaluate(rows, sport, mk):
         return dict(n=len(v), clv=round(m_, 4), se=round(se_, 4) if se_ else None, low=round(m_ - se_, 4) if se_ else None)
     cps = {k: _st(v) for k, v in by_cp.items()}
     # convergence: across ALL games (bet or not), the share of the gap to Cukey's fair line the market closes by tip
+    # toward: of games whose line moved, the share that moved toward Cukey's number. trust: share of the predicted move that happened
     gy = {}
     for r, p in preds:
-        g = r["x"][1]
+        e = gy.setdefault(str(r["cp"]), [0.0, 0.0, 0, 0, 0, 0.0, 0.0])
+        e[5] += p * r["y"]; e[6] += p * p
+        # agreement in price-adjusted points: where the market (number + price) went vs. where Cukey's number was
+        mat = r.get("mat") or 0
+        e0, e1 = eff_level(mk, sport, r["cur"]), eff_level(mk, sport, norm(mk, r["g"]["close"][mk]))
+        if not mat or e0 is None or e1 is None:
+            continue
+        g = r["x"][1] / mat - (e0 - _level(mk, r["cur"]))    # Cukey's number minus the price-adjusted market
+        y = e1 - e0
+        if abs(y) < 1e-9:
+            y = 0.0
         if g:
-            e = gy.setdefault(str(r["cp"]), [0.0, 0.0, 0])
-            e[0] += r["y"] * g; e[1] += g * g; e[2] += 1
-    for k, (a, b, n) in gy.items():
+            e[0] += y * g; e[1] += g * g; e[2] += 1
+            if y:
+                e[3] += 1
+                e[4] += 1 if (y > 0) == (g > 0) else 0
+    for k, (a, b, n, moved, tw, pxy, pxx) in gy.items():
         cps.setdefault(k, dict(n=0, clv=None, se=None, low=None))
         cps[k]["conv"] = round(a / b, 3) if b > 0 and n >= 30 else None
         cps[k]["games"] = n
+        cps[k]["toward"] = round(tw / moved, 3) if moved >= 20 else None
+        cps[k]["trust"] = round(max(0.0, min(1.25, pxy / pxx)), 3) if pxx > 0 and n >= 30 else None
     # lock time = the checkpoint whose CLV is best even after allowing for noise (mean minus one standard error)
     elig = [(k, v) for k, v in cps.items() if v["n"] >= C.SWEET_MIN_CALLS and v.get("low") is not None]
     sweet = max(elig, key=lambda kv: kv[1]["low"])[0] if elig else None
