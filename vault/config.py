@@ -30,7 +30,11 @@ PREV_SEASON = {"nfl": ("2025-09-01", "2026-02-15"), "ncaaf": ("2025-08-20", "202
                "ncaab": ("2025-11-01", "2026-04-10"), "nhl": ("2025-10-01", "2026-06-30")}
 # sports that never bet (still recorded, rated and tested) until lifted here
 HOLD_SPORTS = {"nfl": "ESPN's NFL openers are early lookahead lines, not the Sunday-night opener you could actually bet. "
-                      "Held until Cukey's own recorded NFL lines prove an edge."}
+                      "Held until Cukey's own recorded NFL lines prove an edge.",
+               "atp": "Kalshi's scheduled tennis times are estimates; matches often start earlier, so some 'closing' prices "
+                      "were in-play. Held until it's re-tested against real start times and proves an edge.",
+               "wta": "Kalshi's scheduled tennis times are estimates; matches often start earlier, so some 'closing' prices "
+                      "were in-play. Held until it's re-tested against real start times and proves an edge."}
 # sports whose ESPN 'opening' line can't be trusted: the model learns openers only from lines Cukey watched open itself
 NO_ESPN_OPEN = {"nfl"}
 # two more seasons for every sport (ESPN scores + box scores; lines from ESPN's every-book odds feed when the game
