@@ -375,6 +375,8 @@ def train_sport(games, sport, ratings, fm=None, fm_at=None):
     for mk in MARKETS:
         if mk == "spread" and not C.SPORTS[sport]["spread"]:
             continue
+        if mk != "ml" and C.SPORTS[sport].get("tennis"):
+            continue                                # tennis: match winner only
         # spreads/totals: try predicting moves of the number alone and of the number with its price folded in;
         # each market keeps whichever its own walk-forward test trusts more (then the one that found more bets)
         best = None
