@@ -172,7 +172,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
                 continue                            # line just jumped with no news we can see: look again next run
             checked[key(mk)] = stamp                # this game/market gets exactly one look
             p = predict_live(g, sport, mk, live[mk], ratings.get(g["id"]), now, fm, cp=lock_cp(live[mk]))
-            if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] is None or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
+            if not p or abs(p["pred"]) < threshold(sport, mk, live[mk].get("target", "line")) or p["exp_clv"] is None or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
                 continue
             why = guard(sport, mk, live[mk], p)
             if why:
@@ -233,7 +233,7 @@ def realign(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=No
                 bets.pop(k)
             checked[k] = sl.isoformat(timespec="minutes")
             p = predict_at(g, sport, mk, md, ratings.get(g["id"]), cp, fm)
-            if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
+            if not p or abs(p["pred"]) < threshold(sport, mk, md.get("target", "line")) or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
                 out["skipped"].append(k)
                 continue
             if guard(sport, mk, md, p):
@@ -274,7 +274,8 @@ def rebuild_week(bets, checked, games, sport, models, first_day, before, oinfo=N
     if not live:
         return []
     fa = F.asof(games, sport, R.build(games, sport))
-    rows = {mk: rows_for(games, sport, mk, R.build(games, sport), None, fa)[0] for mk in live}
+    rb = R.build(games, sport)
+    rows = {mk: rows_for(games, sport, mk, rb, None, fa, md.get("target", "line"))[0] for mk, md in live.items()}
     r_cache, w_cache, made = {}, {}, []
     for g in sorted(games, key=lambda g: g["start"]):
         tip = parse_t(g["start"])
@@ -300,7 +301,7 @@ def rebuild_week(bets, checked, games, sport, models, first_day, before, oinfo=N
             g_then = dict(g, inj=[x for x in (g.get("inj") or []) if x[0] <= si])
             p = predict_at(g_then, sport, mk, dict(md, weights=w_cache[(mk, sd)]), r_cache[si].get(g["id"]), cp, fa(sd))
             checked[k] = si
-            if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV or guard(sport, mk, md, p):
+            if not p or abs(p["pred"]) < threshold(sport, mk, md.get("target", "line")) or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV or guard(sport, mk, md, p):
                 continue
             cands.append((mk, md, cp, sl, p))
         keep = []
