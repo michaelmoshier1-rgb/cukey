@@ -46,17 +46,9 @@ FEATURES = {
 
 
 def bucket(hours):
-    if hours <= 1.5:
-        return 1
-    if hours <= 4.5:
-        return 3
-    if hours <= 9:
-        return 6
-    if hours <= 18:
-        return 12
-    if hours <= 36:
-        return 24
-    return 48
+    """Nearest checkpoint (on a log scale) to how far out a game is."""
+    h = max(hours, 0.25)
+    return min(NUM_CP, key=lambda c: abs(math.log(h / c)))
 
 
 def cur_of(s, mk):
@@ -235,6 +227,8 @@ def evaluate(rows, sport, mk):
     if not preds:
         return None
     tau = threshold(sport, mk)
+    sxy, sxx = sum(p * r["y"] for r, p in preds), sum(p * p for r, p in preds)
+    trust = max(0.0, min(1.25, sxy / sxx)) if sxx > 0 and len(preds) >= 50 else None
     err_m = [abs(r["y"] - p) for r, p in preds]
     err_0 = [abs(r["y"]) for r, p in preds]
     calls = [(r, p) for r, p in preds if abs(p) >= tau]
@@ -252,13 +246,29 @@ def evaluate(rows, sport, mk):
     m = sum(clvs) / len(clvs) if clvs else None
     se = (np.std(clvs, ddof=1) / math.sqrt(len(clvs))) if len(clvs) > 2 else None
     p_real = ncdf(m / se) if (m is not None and se) else None
-    cps = {k: dict(n=len(v), clv=round(sum(v) / len(v), 4)) for k, v in by_cp.items()}
-    elig = [(k, v) for k, v in cps.items() if v["n"] >= 30]
-    sweet = max(elig, key=lambda kv: kv[1]["clv"])[0] if elig else None
+    def _st(v):
+        m_ = sum(v) / len(v)
+        se_ = float(np.std(v, ddof=1) / math.sqrt(len(v))) if len(v) > 2 else None
+        return dict(n=len(v), clv=round(m_, 4), se=round(se_, 4) if se_ else None, low=round(m_ - se_, 4) if se_ else None)
+    cps = {k: _st(v) for k, v in by_cp.items()}
+    # convergence: across ALL games (bet or not), the share of the gap to Cukey's fair line the market closes by tip
+    gy = {}
+    for r, p in preds:
+        g = r["x"][1]
+        if g:
+            e = gy.setdefault(str(r["cp"]), [0.0, 0.0, 0])
+            e[0] += r["y"] * g; e[1] += g * g; e[2] += 1
+    for k, (a, b, n) in gy.items():
+        cps.setdefault(k, dict(n=0, clv=None, se=None, low=None))
+        cps[k]["conv"] = round(a / b, 3) if b > 0 and n >= 30 else None
+        cps[k]["games"] = n
+    # lock time = the checkpoint whose CLV is best even after allowing for noise (mean minus one standard error)
+    elig = [(k, v) for k, v in cps.items() if v["n"] >= C.SWEET_MIN_CALLS and v.get("low") is not None]
+    sweet = max(elig, key=lambda kv: kv[1]["low"])[0] if elig else None
     return dict(n=len(preds), calls=len(calls), mae_model=round(float(np.mean(err_m)), 3), mae_naive=round(float(np.mean(err_0)), 3),
                 hit=round(sum(hits) / len(hits), 4) if hits else None, clv=round(m, 4) if m is not None else None,
                 clv_n=len(clvs), se=round(float(se), 4) if se else None, p=round(p_real, 4) if p_real is not None else None,
-                by_cp=cps, sweet=sweet, cap=cap,
+                by_cp=cps, sweet=sweet, cap=cap, trust=round(trust, 3) if trust is not None else None,
                 daily=[dict(d=d, n=len(v), clv=round(sum(v) / len(v), 4)) for d, v in sorted(by_day.items())])
 
 
@@ -312,6 +322,11 @@ def train_sport(games, sport, ratings, fm=None, fm_at=None):
     return out
 
 
+def _trust(model):
+    t = ((model or {}).get("eval") or {}).get("trust")
+    return 1.0 if t is None else t
+
+
 def predict_at(g, sport, mk, model, rating, cp, fm=None):
     """What the model would have said at a past checkpoint, from the line it would have seen then."""
     if not model or not model.get("weights"):
@@ -323,7 +338,7 @@ def predict_at(g, sport, mk, model, rating, cp, fm=None):
     x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), t_iso)
     if x is None or len(x) != len(model["weights"]):
         return None
-    pred = float(np.dot(model["weights"], x))
+    pred = float(np.dot(model["weights"], x)) * _trust(model)
     side = side_of(mk, pred)
     a_side = side in ("home", "over")
     qa = devig(cur[1], cur[2])
@@ -353,7 +368,7 @@ def predict_live(g, sport, mk, model, rating, now, fm=None):
     x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), now.isoformat(timespec="minutes"))
     if x is None or len(x) != len(model["weights"]):
         return None
-    pred = float(np.dot(model["weights"], x))
+    pred = float(np.dot(model["weights"], x)) * _trust(model)   # scaled by how much of its predicted moves really happen
     side = side_of(mk, pred)
     exp = None
     if cur[1] is not None and cur[2] is not None:
