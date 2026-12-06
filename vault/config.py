@@ -21,13 +21,17 @@ SPORTS = {
     # tennis: match winner only, priced from Kalshi (see kalshi.py), rated with surface Elo (see tennis.py)
     "atp":   dict(label="ATP",   path=None, q={}, ahead=3, season=None, sd=1.0, sd_tot=1.0, spread=False, tennis=True),
     "wta":   dict(label="WTA",   path=None, q={}, ahead=3, season=None, sd=1.0, sd_tot=1.0, spread=False, tennis=True),
+    # Premier League: 3-way moneyline (home / draw / away; Cukey bets home or away, the draw is priced in) and totals
+    "epl":   dict(label="EPL",   path="soccer/eng.1", q={"limit": "200"}, ahead=7, season="2026-08-15", sd=1.65, sd_tot=1.6, spread=False,
+                  k=0.05, hfa=0.3, soccer=True),
 }
-ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl", "atp", "wta"]
+ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl", "epl", "atp", "wta"]
 TENNIS = {s for s, v in SPORTS.items() if v.get("tennis")}
 
 # last season, backfilled once so every model trains on a full year before it's tested on this one
 PREV_SEASON = {"nfl": ("2025-09-01", "2026-02-15"), "ncaaf": ("2025-08-20", "2026-01-25"), "nba": ("2025-10-15", "2026-06-30"),
-               "ncaab": ("2025-11-01", "2026-04-10"), "nhl": ("2025-10-01", "2026-06-30")}
+               "ncaab": ("2025-11-01", "2026-04-10"), "nhl": ("2025-10-01", "2026-06-30"),
+               "epl": ("2025-08-15", "2026-05-25")}
 # sports that never bet (still recorded, rated and tested) until lifted here
 HOLD_SPORTS = {"nfl": "ESPN's NFL openers are early lookahead lines, not the Sunday-night opener you could actually bet. "
                       "Held until Cukey's own recorded NFL lines prove an edge.",
@@ -43,12 +47,13 @@ OLDER_SEASONS = {"nfl": [("2023-09-01", "2024-02-15"), ("2024-09-01", "2025-02-1
                  "ncaaf": [("2023-08-26", "2024-01-15"), ("2024-08-24", "2025-01-25")],
                  "nba": [("2023-10-20", "2024-06-25"), ("2024-10-20", "2025-06-25")],
                  "ncaab": [("2023-11-01", "2024-04-10"), ("2024-11-01", "2025-04-10")],
-                 "nhl": [("2023-10-05", "2024-06-30"), ("2024-10-01", "2025-06-30")]}
+                 "nhl": [("2023-10-05", "2024-06-30"), ("2024-10-01", "2025-06-30")],
+                 "epl": [("2023-08-10", "2024-05-20"), ("2024-08-15", "2025-05-26")]}
 CFBD_YEARS = [2023, 2024, 2025, 2026]
 # walk-forward test window (days with games): long enough to cover ~2+ seasons, so an edge has to hold up across years
-EVAL_DAYS_SPORT = {"nfl": 120, "ncaaf": 130, "nba": 330, "ncaab": 280, "nhl": 330, "atp": 300, "wta": 300}
+EVAL_DAYS_SPORT = {"nfl": 120, "ncaaf": 130, "nba": 330, "ncaab": 280, "nhl": 330, "epl": 200, "atp": 300, "wta": 300}
 # share of each team's rating kept over the offseason (the rest regresses to average): rosters turn over
-CARRYOVER = {"nfl": 0.67, "ncaaf": 0.5, "nba": 0.75, "ncaab": 0.5, "nhl": 0.65}
+CARRYOVER = {"nfl": 0.67, "ncaaf": 0.5, "nba": 0.75, "ncaab": 0.5, "nhl": 0.65, "epl": 0.75}
 
 # ---- model ----
 POST_OPEN = [1, 2, 3, 4, 6]   # hours after a market's lines open: candidate lock times between the open and the next day
