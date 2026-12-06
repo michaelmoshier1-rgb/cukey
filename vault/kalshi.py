@@ -158,7 +158,8 @@ def update(store, sport, now):
             rec = dict(snaps=[], first_seen=(parse_t(ot) - timedelta(minutes=1)).isoformat(timespec="minutes") if fresh else stamp)
             n_new += 1
         rec.update(base)
-        if parse_t(rec["start"]) - timedelta(minutes=CLOSE_BEFORE_MIN) > now:
+        begun = rec.get("real_start") and parse_t(rec["real_start"]) <= now      # ESPN says it already started
+        if not begun and parse_t(rec["start"]) - timedelta(minutes=CLOSE_BEFORE_MIN) > now:
             rec["state"], rec["detail"] = "pre", "Scheduled"
             r = _reading(a, b)
             if r is not None:
@@ -169,7 +170,7 @@ def update(store, sport, now):
                 if not rec.get("espn_open"):
                     rec["espn_open"] = dict(ml=[r[6], r[7]])
         else:
-            rec["state"], rec["detail"] = ("in", "In progress") if parse_t(rec["start"]) <= now else ("pre", "Closed for Cukey")
+            rec["state"], rec["detail"] = ("in", "In progress") if begun or parse_t(rec["start"]) <= now else ("pre", "Closed for Cukey")
             _finish(rec)
         store.put(sport, rec, month)
     since = int((now - timedelta(days=3)).timestamp())
@@ -189,7 +190,11 @@ def update(store, sport, now):
             rec["grades"] = grade({"ml": rec["close"]["ml"]}, res["hs"], res["as"])
         store.put(sport, rec, month)
         n_final += 1
-    return dict(games=len(live) // 2, new=n_new, moves=n_moves, finals=n_final)
+    try:
+        vs = verify_starts(store, sport, now - timedelta(days=2), now + timedelta(days=1))
+    except Exception as e:                          # ESPN hiccup: try again next run
+        vs = dict(error=str(e)[:80])
+    return dict(games=len(live) // 2, new=n_new, moves=n_moves, finals=n_final, starts=vs)
 
 
 # ---------- backfill: every settled match Kalshi has, with hourly prices ----------
@@ -278,8 +283,114 @@ def backfill(sport, store):
             store.flush()
             print(f"{sport}: {added} matches backfilled", flush=True)
     store.flush()
-    return dict(settled_markets=len(mk), historical=n_hist, added=added, cleaned=n_clean)
+    vs = verify_starts(store, sport)
+    return dict(settled_markets=len(mk), historical=n_hist, added=added, cleaned=n_clean, real_starts=vs)
 
+
+
+# ---------- real start times (ESPN) ----------
+# Kalshi's occurrence time is the scheduled slot; "after the previous match" can start well before it. ESPN's tennis
+# scoreboard has each match's real start. Every price at or after the real start is dropped (in-play), so closes and
+# lock decisions are pre-match only. A finished match ESPN can't confirm is left out of testing (unverified).
+ESPN_TENNIS = "https://site.api.espn.com/apis/site/v2/sports/tennis/{tour}/scoreboard?dates={d}"
+INPLAY_BUFFER_MIN = 5
+
+
+def _norm(name):
+    import unicodedata
+    n = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    n = "".join(ch if ch.isalpha() or ch == " " else " " for ch in n).split()
+    return n[-1] if n else ""
+
+
+def espn_matches(sport, d0, d1, step=1):
+    """Every ESPN match (start time, player last names, status) for tournaments running between d0 and d1."""
+    out, d = {}, d0
+    while d <= d1:
+        try:
+            data = get(ESPN_TENNIS.format(tour=sport, d=d.strftime("%Y%m%d")))
+        except IOError:
+            data = {}
+        for ev in data.get("events") or []:
+            for gr in ev.get("groupings") or []:
+                for c in gr.get("competitions") or []:
+                    names = [_norm(((x.get("athlete") or {}).get("displayName")) or (x.get("athlete") or {}).get("shortName"))
+                             for x in c.get("competitors") or []]
+                    t = c.get("startDate") or c.get("date")
+                    if len(names) == 2 and all(names) and t:
+                        out[c["id"]] = dict(t=parse_t(t).astimezone(ET), names=frozenset(names),
+                                            state=((c.get("status") or {}).get("type") or {}).get("state"))
+        d += timedelta(days=step)
+    return list(out.values())
+
+
+def _index(matches):
+    ix = {}
+    for m in matches:
+        ix.setdefault(m["names"], []).append(m)
+    return ix
+
+
+def _find(ix, rec):
+    key = frozenset([_norm(rec["home"].get("name") or rec["home"].get("short")), _norm(rec["away"].get("name") or rec["away"].get("short"))])
+    st = parse_t(rec["start"])
+    c = [m for m in ix.get(key, []) if abs((m["t"] - st).total_seconds()) <= 36 * 3600]
+    return min(c, key=lambda m: abs((m["t"] - st).total_seconds())) if c else None
+
+
+def apply_start(rec, m):
+    """Use ESPN's real start: drop readings from it on, and re-set the open/close/grade. Returns True if changed."""
+    real = m["t"].isoformat(timespec="minutes")
+    changed = rec.get("real_start") != real or rec.get("unverified")
+    rec["real_start"] = real
+    rec.pop("unverified", None)
+    cut = (m["t"] - timedelta(minutes=INPLAY_BUFFER_MIN)).isoformat(timespec="minutes")
+    s = rec.get("snaps") or []
+    keep = [x for x in s if x[0] <= cut]
+    if keep != s or changed:
+        rec["snaps"] = keep
+        for k in ("espn_open", "close", "grades"):
+            rec.pop(k, None)
+        if m["state"] in ("in", "post") or rec.get("state") != "pre":
+            if m["state"] == "in" and rec.get("state") == "pre":
+                rec["state"], rec["detail"] = "in", "In progress"
+            _finish(rec)
+            r = rec.get("result") or {}
+            if rec.get("close") and r.get("hs") is not None:
+                rec["grades"] = grade({"ml": rec["close"]["ml"]}, r["hs"], r["as"])
+        elif keep:
+            rec["espn_open"] = dict(ml=[keep[0][7], keep[0][8]])
+        return True
+    return False
+
+
+def verify_starts(store, sport, d0=None, d1=None):
+    """Match every stored match to ESPN's real start (whole history on the first run, then the last few days)."""
+    games = store.all(sport)
+    if not games:
+        return dict(matched=0, unverified=0)
+    t_lo = parse_t(min(g["start"] for g in games)) if d0 is None else d0
+    t_hi = now_et() + timedelta(days=1) if d1 is None else d1
+    ix = _index(espn_matches(sport, (t_lo - timedelta(days=3)).date(), t_hi.date()))
+    n_ok = n_bad = 0
+    lo, hi = t_lo.isoformat(), t_hi.isoformat()
+    for g in games:
+        if not (lo <= g["start"] <= hi):
+            continue
+        m = _find(ix, g)
+        if m:
+            if apply_start(g, m):
+                store.put(sport, g)
+            n_ok += 1
+        elif g.get("state") == "final" and not g.get("real_start"):
+            if not g.get("unverified") or g.get("close"):
+                g["unverified"] = True                     # can't confirm it was pre-match: leave it out of testing
+                g.pop("close", None)
+                g.pop("grades", None)
+                store.put(sport, g)
+            n_bad += 1
+    store.flush()
+    return dict(matched=n_ok, unverified=n_bad)
 
 if __name__ == "__main__":
     st = Store()
