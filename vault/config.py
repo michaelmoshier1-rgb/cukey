@@ -51,6 +51,7 @@ MIN_TRAIN_GAMES = 150         # per sport/market before the model makes calls
 RIDGE = 8.0                   # shrinkage: higher = more cautious weights
 SIGNAL_MIN = {"spread": 0.5, "total": 0.5, "ml": 1.5}   # predicted move needed to act (points; moneyline in win-% points)
 SIGNAL_MIN_NHL_TOTAL = 0.1
+SIGNAL_MIN_NHL_TOTAL_PRICE = 0.05   # NHL totals measured with price folded in move in smaller, steadier steps
 SIGNAL_MIN_EXP_CLV = 0.005   # and an expected CLV (after vig) of at least +0.5%
 # "too good to be true" guard, kept loose on purpose: volume and edge are the point, so it only catches outliers
 # (a market far off our number sometimes knows something we don't: late scratch, weather, bad data)
