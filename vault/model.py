@@ -126,6 +126,41 @@ def _open(g, mk, sport, target="price"):
     return lvl(mk, sport, o, target)
 
 
+# ---------- low-scoring totals (NHL, soccer): goals come one at a time, so convert between lines with a Poisson
+# count, not a bell curve. Under 6.5 -135 and under 5.5 +114 are close to the same bet: the gap is just P(exactly 6).
+DISCRETE_TOTALS = {"nhl", "epl"}
+
+
+def _p_over(lam, line):
+    """P(total > line) and P(total == line) for Poisson(lam) goals."""
+    k_max = int(math.floor(line))
+    cdf, pk, pmf = 0.0, math.exp(-lam), 0.0
+    for k in range(k_max + 1):
+        if k > 0:
+            pk *= lam / k
+        cdf += pk
+        if k == line:
+            pmf = pk
+    return 1 - cdf, pmf
+
+
+def _q_over(lam, line):
+    over, push = _p_over(lam, line)
+    return over / (1 - push) if push < 1 else 0.5
+
+
+def pois_lam(line, q_over):
+    """The expected goals that make P(over `line`) equal the no-vig over % (pushes on whole lines excluded)."""
+    lo, hi = 0.05, 20.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if _q_over(mid, line) < q_over:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
 def eff_level(mk, sport, cur):
     """The market's number with the price folded in, in points. A total of 6.5 with the over at -130 is really ~6.7:
     the median the prices imply (line + SD x z of the no-vig over %). Spreads likewise for the home margin (as a
@@ -139,6 +174,8 @@ def eff_level(mk, sport, cur):
     q = devig(cur[1], cur[2])
     if q is None or not 0 < q < 1:
         return cur[0]
+    if mk == "total" and sport in DISCRETE_TOTALS:
+        return pois_lam(cur[0], q)                  # expected goals the line + price imply (5.5 o-135 ~ 6.5 u-135)
     sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
     return cur[0] + sd * nppf(q) if mk == "total" else cur[0] - sd * nppf(q)
 
@@ -255,6 +292,10 @@ def clv_of(mk, sport, side, cur, close):
     be = am_prob(cur[1] if a_side else cur[2])
     if mk == "ml":
         return q_close - be
+    if mk == "total" and sport in DISCRETE_TOTALS and close[0] != cur[0]:
+        lam = pois_lam(close[0], q_close if side == "over" else 1 - q_close)
+        qo = _q_over(lam, cur[0])                   # the close, restated at our line
+        return (qo if side == "over" else 1 - qo) - be
     sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
     y = close[0] - cur[0]
     if mk == "spread":
