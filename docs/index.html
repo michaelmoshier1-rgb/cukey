@@ -415,6 +415,8 @@ function combinedClvToday(Dd) {
 // ---- Model tab: one toggle per sport x line type, sorted by confidence ----
 const MKN = {spread: 'Spreads', total: 'Totals', ml: 'Moneylines'};
 const OPENM = new Set();
+const cpLong = k => k === 'open' ? 'Opening line' : String(k)[0] === 'o' ? String(k).slice(1) + 'h after open' : k + 'h before';
+const cpShort = k => k === 'open' ? 'open' : String(k)[0] === 'o' ? 'open+' + String(k).slice(1) + 'h' : k + 'h';
 const confCol = p => p == null ? 'var(--muted)' : p >= .6 ? 'var(--green)' : p >= .5 ? 'var(--muted)' : 'var(--red)';
 function modelState(sp, md) {
   const E = md.eval || {}, held = (D.hold || {})[sp];
@@ -500,7 +502,7 @@ function agreePanel(r) {
   return `<div class="panel mpan"><div class="mtt" style="margin-bottom:8px">Market agreement</div>
     ${ks.length ? `<table class="agt"><tr><th class="l">When</th><th>Games</th><th>Toward</th><th>Gap</th><th>Trust</th></tr>
       ${ks.map(k => { const c = by[k], tr = c.trust == null ? '—' : c.trust > 1 ? '100%+' : Math.round(c.trust * 100) + '%';
-        return `<tr><td class="l">${k === 'open' ? 'Opening line' : k + 'h before'}</td><td>${(c.games || 0).toLocaleString()}</td><td>${pc(c.toward, v => v >= .5)}</td><td>${pc(c.conv, v => v > 0)}</td>
+        return `<tr><td class="l">${cpLong(k)}</td><td>${(c.games || 0).toLocaleString()}</td><td>${pc(c.toward, v => v >= .5)}</td><td>${pc(c.conv, v => v > 0)}</td>
           <td>${k === E.sweet && c.trust != null ? `<span class="tchip">${tr}</span>` : `<span style="color:var(--muted)">${tr}</span>`}</td></tr>`; }).join('')}</table>
       <div class="legend2">Every game, bet or not. <b>Toward</b> = how often the line moved toward Cukey's number. <b>Gap</b> = share of the gap to Cukey's number the market closed by tip. <b>Trust</b> = share of the model's predicted move that really happened (highlighted: the lock time).</div>`
       : '<div class="empty">Fills in after the next daily refit.</div>'}</div>`;
@@ -778,7 +780,7 @@ function gameDetail(sp, g) {
   if ((inj.home || []).length || (inj.away || []).length) info += `<br><b>Injuries:</b> ${(inj.away || []).length ? `${g.away.abbr}: ${il('away')}` : ''}${(inj.home || []).length && (inj.away || []).length ? ' · ' : ''}${(inj.home || []).length ? `${g.home.abbr}: ${il('home')}` : ''}`;
   if (g.weather && (g.weather.temp != null || g.weather.wind != null) && !g.weather.indoor) info += `<br><b>Weather:</b> ${g.weather.temp != null ? Math.round(g.weather.temp) + '°' : ''}${g.weather.wind != null ? ' · wind ' + Math.round(g.weather.wind) + ' mph' : ''}`;
   Object.entries(g.preds || {}).forEach(([mk, p]) => {
-    info += `<br><b>Model (${MKL[mk]}):</b> expects ${mk === 'ml' ? `${g.home.abbr}'s win % to ${p.pred > 0 ? 'rise' : 'fall'} ${Math.abs(p.pred)} pts` : `the line to move ${p.pred > 0 ? 'up' : 'down'} ${Math.abs(p.pred)}`} by the close → ${p.side} now, expected CLV ${spct(p.exp_clv, 1)} <span style="color:var(--muted)">(${p.cp === 'open' ? 'opening line' : p.cp + 'h before tip'})</span>`;
+    info += `<br><b>Model (${MKL[mk]}):</b> expects ${mk === 'ml' ? `${g.home.abbr}'s win % to ${p.pred > 0 ? 'rise' : 'fall'} ${Math.abs(p.pred)} pts` : `the line to move ${p.pred > 0 ? 'up' : 'down'} ${Math.abs(p.pred)}`} by the close → ${p.side} now, expected CLV ${spct(p.exp_clv, 1)} <span style="color:var(--muted)">(${cpLong(p.cp).toLowerCase()})</span>`;
   });
   if (g.grades) info += `<br><b>Graded at the close:</b> spread ${g.grades.spread || '—'} · total ${g.grades.total || '—'} · ML ${g.grades.ml}`;
   return `<div class="gx">${chart}<div class="info">${info}</div></div>`;
@@ -829,7 +831,7 @@ function renderSignals(m) {
     h += `<details class="day" ${i === 0 ? 'open' : ''}><summary><span>${dayName(d)}</span><span class="${cls(a)}">${bs.length} · CLV ${spct(a, 1)}</span></summary><div class="scroll"><table>
       <tr><th>Tip</th><th class="l">Bet</th><th>When</th><th>Exp</th><th>CLV</th><th>Result</th></tr>
       ${bs.map(s => { const bet = s.mkt === 'spread' ? `${s.side === 'home' ? s.home : s.away} ${fmtLine(s.side === 'home' ? s.line : -s.line)}` : s.mkt === 'ml' ? `${s.side === 'home' ? s.home : s.away} ML ${fmtOdds(s.price)}` : `${s.side === 'over' ? 'Over' : 'Under'} ${s.line}`;
-        return `<tr><td>${tm(s.start)}</td><td class="bet">${lbl(s.sport)} ${bet} (${fmtOdds(s.price)})<span class="tm">${s.game}</span></td><td>${s.cp === 'open' ? 'open' : s.cp + 'h'}</td>
+        return `<tr><td>${tm(s.start)}</td><td class="bet">${lbl(s.sport)} ${bet} (${fmtOdds(s.price)})<span class="tm">${s.game}</span></td><td>${cpShort(s.cp)}</td>
         <td class="edg">${spct(s.exp_clv, 1)}</td><td class="${cls(s.clv)}">${spct(s.clv, 1)}</td><td><span class="res ${s.result || 'pending'}">${(s.result || 'pending').toUpperCase()}</span></td></tr>`; }).join('')}
       </table></div></details>`;
   });
@@ -875,7 +877,7 @@ function renderModelCore(m) {
         <div class="kpi"><div class="k">Skips' units</div><div class="v ${cls(ss.units)}">${ss.graded ? sgnP(ss.units) + 'u' : '—'}</div><div class="s">${ss.graded} graded</div></div></div>` : ''}
       ${sl.map(s => `<div class="drow"><span>${s.game} · <span class="gd">${s.mkt === 'ml' ? (s.side === 'home' ? s.home : s.away) + ' ' + fmtOdds(s.price) : s.mkt === 'spread' ? (s.side === 'home' ? s.home : s.away) + ' ' + fmtLine(s.side === 'home' ? s.line : -s.line) : (s.side === 'over' ? 'O ' : 'U ') + s.line}</span><span class="rec" style="display:block;margin:2px 0 0;white-space:normal">${s.reason}</span></span><b class="${s.clv == null ? '' : cls(s.clv)}">${s.clv == null ? 'pending' : spct(s.clv, 1)}</b></div>`).join('')}</div>`; }
   h += `<div class="panel"><h3>Confidence over time <span class="ctv" id="cfv"></span></h3><div class="sub2">After each daily refit: the chance the model's true CLV (after vig) is above zero, from its walk-forward test. 95% = proven.</div><div id="mc1"></div></div>`;
-  h += `<div class="panel"><h3>When to bet <span class="ctv">${E.sweet ? `<span class="gd">${E.sweet === 'open' ? 'Opening line' : E.sweet + 'h before'}</span><span class="ev">${E.sweet === 'open' && D.opens && D.opens[MS] ? 'locks ' + D.opens[MS].text : 'current sweet spot'}</span>` : '<span class="flat">—</span><span class="ev">needs 30+ calls per time</span>'}</span></h3>
+  h += `<div class="panel"><h3>When to bet <span class="ctv">${E.sweet ? `<span class="gd">${cpLong(E.sweet)}</span><span class="ev">${E.sweet === 'open' && D.opens && D.opens[MS] ? 'locks ' + D.opens[MS].text : 'current sweet spot'}</span>` : '<span class="flat">—</span><span class="ev">needs 30+ calls per time</span>'}</span></h3>
       <div class="sub2">Bars: average CLV (after vig) of the model's calls by when the line was read; the gold bar is the lock time, picked as the best CLV even after allowing for noise (needs 30+ calls). The dotted line is −2.4% = betting with no edge. <span style="color:var(--aqua)">→ us</span>: across every game, bet or not, the share of the gap between the market and Cukey's fair line that closed by tip from that time (100% = the line moved all the way to our number). Re-measured daily from every 15-minute reading.</div><div id="mc2"></div></div>`;
   h += `<div class="panel"><h3>Accuracy over time</h3><div class="sub2"><span class="gd">Gold</span> = the model's average miss on the move to the close (${MM === 'ml' ? 'win-% points' : 'points'}). <span style="color:var(--muted)">Gray</span> = guessing "no move". Gold under gray = the model is learning something real.</div><div id="mc3"></div></div>`;
   h += `<div class="panel"><h3>What the model weighs</h3><div class="sub2">Current weights (points of predicted line move per unit). Gold bars push the line up, aqua push it down. These are refit every morning on everything stored, so they shift as data piles up.</div><div id="mw"></div></div>`;
@@ -944,7 +946,7 @@ function drawCp(id, cps, sweet) {
       g += `<rect x="${cx - bw / 2}" y="${top}" width="${bw}" height="${hh}" rx="4" fill="${col}" fill-opacity="${k === sweet ? 1 : .8}"/>`;
       g += `<text x="${cx}" y="${v >= 0 ? top - 4 : top + hh + 11}" text-anchor="middle" style="fill:${col};font-weight:700">${spct(v, 1)}</text>`;
     }
-    g += `<text x="${cx}" y="${H - 44}" text-anchor="middle">${k === 'open' ? 'open' : k + 'h'}</text><text x="${cx}" y="${H - 31}" text-anchor="middle">${c.n || 0}</text>`;
+    g += `<text x="${cx}" y="${H - 44}" text-anchor="middle">${cpShort(k)}</text><text x="${cx}" y="${H - 31}" text-anchor="middle">${c.n || 0}</text>`;
     g += `<text x="${cx}" y="${H - 6}" text-anchor="middle" style="fill:var(--aqua)">${c.conv == null ? '—' : Math.round(c.conv * 100) + '%'}</text>`;
   });
   document.getElementById(id).innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;
