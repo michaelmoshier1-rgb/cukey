@@ -25,6 +25,7 @@ jobs:
           TZ: America/New_York
         run: python -m vault.run
       - name: Save
+        if: always()                 # keep the lines recorded this run even if a later step failed
         run: |
           git config user.name "cukey-bot"
           git config user.email "cukey-bot@users.noreply.github.com"
