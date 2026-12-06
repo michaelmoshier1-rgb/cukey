@@ -14,9 +14,18 @@ INTRA = os.path.join(C.DATA, "clv_intraday")
 
 
 def lock_time(g, cp, oinfo):
-    """When this game locks for a market: tip minus its sweet-spot hours, or for an at-open market the time that
-    sport's lines are usually up (learned; see opens.py). Always a clock time on the 15-minute grid."""
-    return OP.slot(g, oinfo) if cp == "open" else slot_of(g["start"], cp)
+    """When this game locks for a market: tip minus its sweet-spot hours; for an at-open market the time that
+    sport's lines are usually up (learned; see opens.py); for oN, N hours after this game's line actually went up
+    (or after the usual opening time until it has). Always a clock time on the 15-minute grid."""
+    if cp == "open":
+        return OP.slot(g, oinfo)
+    if isinstance(cp, str):
+        from .model import opened_at
+        t0 = opened_at(g) or OP.slot(g, oinfo)
+        t = t0 + timedelta(hours=int(cp[1:]))
+        t = t.replace(minute=t.minute - t.minute % 15, second=0, microsecond=0) + (timedelta(minutes=15) if t.minute % 15 or t.second else timedelta())
+        return min(t, slot_of(g["start"], 1))
+    return slot_of(g["start"], cp)
 
 
 def open_state(g, sl, now):
@@ -35,7 +44,7 @@ def lock_cp(model):
     sw = ((model or {}).get("eval") or {}).get("sweet")
     if sw is None:
         return C.DEFAULT_LOCK_CP
-    return "open" if sw == "open" else int(sw)
+    return sw if isinstance(sw, str) and not sw.isdigit() else int(sw)
 
 
 def slot_of(start, cp):
@@ -139,6 +148,8 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
             cp = lock_cp(live[mk])
             if cp == "open":
                 return open_state(g, OP.slot(g, oinfo), now) == "due"
+            if isinstance(cp, str):
+                return now >= lock_time(g, cp, oinfo)
             return hours <= cp
 
         todo = []
@@ -160,7 +171,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
             if steam(g, sport, mk, now):
                 continue                            # line just jumped with no news we can see: look again next run
             checked[key(mk)] = stamp                # this game/market gets exactly one look
-            p = predict_live(g, sport, mk, live[mk], ratings.get(g["id"]), now, fm)
+            p = predict_live(g, sport, mk, live[mk], ratings.get(g["id"]), now, fm, cp=lock_cp(live[mk]))
             if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] is None or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
                 continue
             why = guard(sport, mk, live[mk], p)
