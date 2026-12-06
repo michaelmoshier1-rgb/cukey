@@ -74,6 +74,10 @@ def main(argv):
     sports = [s for s in argv if s in C.SPORTS] or C.ORDER
     store, today = Store(), now_et().date()
     for sp in sports:
+        if C.SPORTS[sp].get("tennis"):
+            from . import kalshi
+            print(sp, "Kalshi backfill:", kalshi.backfill(sp, store), flush=True)
+            continue
         for a, b in C.OLDER_SEASONS.get(sp, []):
             n, new, nl = backfill(sp, store, today, date.fromisoformat(a), date.fromisoformat(b))
             print(f"{sp} {a[:4]} season: {n} finished games found, {new} added, {nl} with lines", flush=True)
