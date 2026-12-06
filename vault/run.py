@@ -3,7 +3,7 @@ import os, sys, traceback
 
 from . import bets as B, config as C, export, fair as F, model, news, opens as OP, ratings as R, record, signals, site
 from .store import Store
-from .util import load, now_et, save, ymd
+from .util import load, now_et, parse_t, save, ymd
 
 STATE = os.path.join(C.DATA, "state.json")
 MODELS = os.path.join(C.DATA, "model", "current.json")
@@ -107,6 +107,20 @@ def main(argv=None):
                 log(sp, "realigned:", r)
         B.INTRA_RESET = now.strftime("%Y-%m-%d")
         state["realigned_v2"] = now.isoformat(timespec="minutes")
+    if not state.get("week_rebuilt_v2"):         # one time: this week's games (Mon Nov 30 on) whose lock times came before Cukey went live
+        live_from = parse_t(state.get("fresh_start_v1") or now.isoformat(timespec="minutes"))
+        for k in [k for k, b in bets.items() if b.get("rebuilt")]:     # replace any earlier rebuild (it used today's ratings)
+            bets.pop(k)
+            checked.pop(k, None)
+        for sp in C.ORDER:
+            try:
+                made = B.rebuild_week(bets, checked, allg[sp], sp, models.get(sp) or {}, "2026-11-30", live_from, oinfo[sp])
+                if made:
+                    log(sp, "rebuilt this week's bets:", made)
+            except Exception:
+                traceback.print_exc()
+        B.INTRA_RESET = now.strftime("%Y-%m-%d")
+        state["week_rebuilt_v2"] = state["week_rebuilt_v1"] = state["today_rebuilt_v1"] = now.isoformat(timespec="minutes")
     locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp], skips) for sp in C.ORDER)
     dropped = B.dedupe(bets, models)
     if dropped:
