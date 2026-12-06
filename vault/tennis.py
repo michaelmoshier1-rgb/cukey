@@ -1,13 +1,29 @@
-"""Tennis player ratings: surface Elo, walked forward match by match so no match sees its own result.
+"""Tennis player ratings, walked forward match by match (no match sees its own result).
 
-Each player has an overall Elo and one per surface (hard / clay / grass). A match's win probability blends the
-two (the surface rating counts more as a player's surface record grows). K shrinks as a player plays more
-(FiveThirtyEight-style), so new players move fast and established ones steadily. Surface comes from the date:
-clay April to early June, grass June to mid-July, hard the rest of the year (the main tour calendar).
-pre[match] = {p: first-listed player's win %, games: fewer matches of the two, elo_line, surface}."""
-import math
+Two tracks per player, each overall and per surface (hard / clay / grass):
+  1. Point rating: the share of points a player wins against an average opponent. Updated from each match's
+     real points won (serve + return points, from Jeff Sackmann's match stats), or when a match has no stats,
+     from games won (set scores from ESPN), scaled down to point terms. A 7-6 7-6 win counts as nearly even;
+     a 6-1 6-1 win counts big. Much more informative than win/loss alone.
+  2. Elo on wins and losses (a stabilizer).
+Win %: the point ratings set each player's chance of winning a point on serve, and a standard point -> game ->
+set -> match model turns that into a match win % (best of 5 at ATP Grand Slams, else best of 3). Blended
+70/30 with the Elo win %. Players are matched by name, so Sackmann's pre-Kalshi history warms ratings up.
+pre[match] = {p, p_point, p_elo, dom (point-share edge), games (fewer matches of the two), surface, bo}."""
+import json, math, os, unicodedata
+from functools import lru_cache
 
+from . import config as C
 from .util import parse_t
+
+BASE_SPW = {"atp": 0.64, "wta": 0.56}      # average share of serve points won on each tour
+GAMES_TO_POINTS = 0.36                       # games-won share edge -> points-won share edge (typical ratio)
+W_POINT = 0.7
+
+
+def key(name):
+    n = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    return " ".join("".join(ch if ch.isalpha() else " " for ch in n).split())
 
 
 def surface(start):
@@ -20,50 +36,166 @@ def surface(start):
     return "hard"
 
 
-def _k(n):
-    return 250.0 / (n + 5) ** 0.4
+def best_of(sport, start):
+    if sport != "atp":
+        return 3
+    t = parse_t(start)
+    md = t.month * 100 + t.day
+    return 5 if (112 <= md <= 201 or 524 <= md <= 608 or 629 <= md <= 713 or 824 <= md <= 908) else 3
 
 
-def _p(ra, rb):
+# ---------- point -> match probability ----------
+@lru_cache(maxsize=None)
+def _game(p):
+    q = 1 - p
+    deuce = p * p / (1 - 2 * p * q)
+    return p ** 4 * (1 + 4 * q + 10 * q * q) + 20 * p ** 3 * q ** 3 * deuce
+
+
+@lru_cache(maxsize=None)
+def _tiebreak(pa, pb):
+    """A wins a first-to-7 (win by 2) tiebreak; A serves point 1, then serve alternates every two points."""
+    memo = {}
+
+    def f(a, b):
+        if (a, b) in memo:
+            return memo[(a, b)]
+        if a >= 7 and a - b >= 2:
+            return 1.0
+        if b >= 7 and b - a >= 2:
+            return 0.0
+        if a == b and a >= 6:
+            w, l = pa * (1 - pb), (1 - pa) * pb
+            v = w / (w + l) if w + l else 0.5
+        else:
+            n = a + b
+            p = pa if n % 4 in (0, 3) else 1 - pb
+            v = p * f(a + 1, b) + (1 - p) * f(a, b + 1)
+        memo[(a, b)] = v
+        return v
+    return f(0, 0)
+
+
+@lru_cache(maxsize=None)
+def _set(pa, pb):
+    ga, gb = _game(pa), _game(pb)
+    memo = {}
+
+    def f(a, b, a_serves):
+        k = (a, b, a_serves)
+        if k in memo:
+            return memo[k]
+        if (a == 6 and b <= 4) or a == 7:
+            return 1.0
+        if (b == 6 and a <= 4) or b == 7:
+            return 0.0
+        if a == 6 and b == 6:
+            v = _tiebreak(pa, pb) if a_serves else 1 - _tiebreak(pb, pa)
+        else:
+            p = ga if a_serves else 1 - gb
+            v = p * f(a + 1, b, not a_serves) + (1 - p) * f(a, b + 1, not a_serves)
+        memo[k] = v
+        return v
+    return 0.5 * (f(0, 0, True) + f(0, 0, False))
+
+
+def match_prob(pa, pb, bo=3):
+    pa, pb = round(min(max(pa, 0.3), 0.9), 3), round(min(max(pb, 0.3), 0.9), 3)
+    s = _set(pa, pb)
+    if bo == 5:
+        return s ** 3 * (1 + 3 * (1 - s) + 6 * (1 - s) ** 2)
+    return s * s * (3 - 2 * s)
+
+
+# ---------- ratings ----------
+def history(sport):
+    """Sackmann matches stored by the backfill (data/tennis_history_<sport>.json), used to warm ratings up."""
+    try:
+        with open(os.path.join(C.DATA, f"tennis_history_{sport}.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def _k(n, lo):
+    return max(lo, 2.0 / (n + 4))
+
+
+def _ep(ra, rb):
     return 1 / (1 + 10 ** ((rb - ra) / 400))
 
 
+def _lg(q):
+    q = max(min(q, 0.999), 0.001)
+    return math.log(q / (1 - q))
+
+
 def build(games, sport, with_table=False, known_before=None):
-    E, ES, N, NS, names = {}, {}, {}, {}, {}
+    base = BASE_SPW.get(sport, 0.6)
+    R, RS, N, NS, E, NE, names = {}, {}, {}, {}, {}, {}, {}
     pre = {}
-    for g in sorted(games, key=lambda g: g["start"]):
-        a, b = g["home"]["id"], g["away"]["id"]
-        names[a], names[b] = g["home"], g["away"]
-        sf = surface(g["start"])
+    first = min((g["start"] for g in games), default="9999")
+    items = [("h", h["d"] + "T12:00-05:00", h) for h in history(sport) if h["d"] < first[:10]]
+    items += [("g", g["start"], g) for g in games]
+    items.sort(key=lambda x: x[1])
+    for kind, start, x in items:
+        share = None
+        if kind == "h":
+            a, b, sf = key(x["w"]), key(x["l"]), x.get("surface") or surface(start)
+            out = 1.0
+            if x.get("pw") is not None and x["pw"] + x["pl"] > 0:
+                share = x["pw"] / (x["pw"] + x["pl"])
+        else:
+            g = x
+            a, b = key(g["home"].get("name") or g["home"].get("short")), key(g["away"].get("name") or g["away"].get("short"))
+            names[a], names[b] = g["home"], g["away"]
+            sf = surface(start)
+        ra, rb = R.get(a, 0.0), R.get(b, 0.0)
+        sa, sb = RS.get((a, sf), ra), RS.get((b, sf), rb)
+        wa, wb = min(NS.get((a, sf), 0), 20) / 40, min(NS.get((b, sf), 0), 20) / 40
+        da, db = (1 - wa) * ra + wa * sa, (1 - wb) * rb + wb * sb
         ea, eb = E.get(a, 1500.0), E.get(b, 1500.0)
-        sa, sb = ES.get((a, sf), ea), ES.get((b, sf), eb)
-        wa = min(NS.get((a, sf), 0), 20) / 40       # up to half weight on the surface rating
-        wb = min(NS.get((b, sf), 0), 20) / 40
-        ra, rb = (1 - wa) * ea + wa * sa, (1 - wb) * eb + wb * sb
-        p = _p(ra, rb)
-        pre[g["id"]] = dict(p=round(p, 4), games=min(N.get(a, 0), N.get(b, 0)), surface=sf,
-                            elo_line=round(-(ra - rb) / 25, 2))
-        r = g.get("result") or {}
-        if r.get("hs") is None:
-            continue
-        if known_before is not None and (parse_t(g["start"]) - known_before).total_seconds() > -4 * 3600:
-            continue                                # result not known yet at that moment
-        out = 1.0 if r["hs"] > r["as"] else 0.0
-        da, db = _k(N.get(a, 0)) * (out - _p(ea, eb)), _k(N.get(b, 0)) * ((1 - out) - _p(eb, ea))
-        E[a], E[b] = ea + da, eb + db
-        dsa = _k(NS.get((a, sf), 0)) * (out - _p(sa, sb))
-        dsb = _k(NS.get((b, sf), 0)) * ((1 - out) - _p(sb, sa))
-        ES[(a, sf)], ES[(b, sf)] = sa + dsa, sb + dsb
+        if kind == "g":
+            dom = da - db
+            bo = best_of(sport, start)
+            p_pt = match_prob(base + dom, base - dom, bo)
+            p_el = _ep(ea, eb)
+            p = 1 / (1 + math.exp(-(W_POINT * _lg(p_pt) + (1 - W_POINT) * _lg(p_el))))
+            pre[g["id"]] = dict(p=round(p, 4), p_point=round(p_pt, 4), p_elo=round(p_el, 4), dom=round(dom, 4),
+                                games=min(N.get(a, 0), N.get(b, 0)), surface=sf, bo=bo)
+            r = g.get("result") or {}
+            if r.get("hs") is None:
+                continue
+            if known_before is not None and (parse_t(start) - known_before).total_seconds() > -4 * 3600:
+                continue                            # result not known yet at that moment
+            out = 1.0 if r["hs"] > r["as"] else 0.0
+            pw, gw = g.get("points_won"), g.get("games_won")
+            if pw and sum(pw) > 0:
+                share = pw[0] / (pw[0] + pw[1])
+            elif gw and sum(gw) > 0:
+                share = 0.5 + (gw[0] / (gw[0] + gw[1]) - 0.5) * GAMES_TO_POINTS
+        if share is not None:                       # point ratings move toward what the match showed
+            exp = 0.5 + (da - db)
+            R[a] = ra + _k(N.get(a, 0), 0.04) * (share - exp) * 0.5
+            R[b] = rb - _k(N.get(b, 0), 0.04) * (share - exp) * 0.5
+            exp_s = 0.5 + (sa - sb)
+            RS[(a, sf)] = sa + _k(NS.get((a, sf), 0), 0.06) * (share - exp_s) * 0.5
+            RS[(b, sf)] = sb - _k(NS.get((b, sf), 0), 0.06) * (share - exp_s) * 0.5
+        pe = _ep(ea, eb)
+        ke = lambda n: 250.0 / (n + 5) ** 0.4
+        E[a], E[b] = ea + ke(NE.get(a, 0)) * (out - pe), eb - ke(NE.get(b, 0)) * (out - pe)
         for pl in (a, b):
             N[pl] = N.get(pl, 0) + 1
             NS[(pl, sf)] = NS.get((pl, sf), 0) + 1
+            NE[pl] = NE.get(pl, 0) + 1
     if not with_table:
         return pre
     table = []
-    for pid, n in N.items():
-        t = names.get(pid) or {}
-        table.append(dict(id=pid, abbr=t.get("abbr"), name=t.get("name") or t.get("short"), logo=None, games=n,
-                          elo=round(E.get(pid, 1500.0)), hard=round(ES.get((pid, "hard"), E.get(pid, 1500.0))),
-                          clay=round(ES.get((pid, "clay"), E.get(pid, 1500.0))), grass=round(ES.get((pid, "grass"), E.get(pid, 1500.0)))))
-    table.sort(key=lambda r: -r["elo"])
+    for pid in names:
+        t = names[pid]
+        table.append(dict(id=pid, abbr=t.get("abbr"), name=t.get("name") or t.get("short"), logo=None, games=N.get(pid, 0),
+                          elo=round(E.get(pid, 1500.0)), dom=round(R.get(pid, 0.0), 4),
+                          hard=round(RS.get((pid, "hard"), R.get(pid, 0.0)), 4), clay=round(RS.get((pid, "clay"), R.get(pid, 0.0)), 4),
+                          grass=round(RS.get((pid, "grass"), R.get(pid, 0.0)), 4)))
+    table.sort(key=lambda r: -r["dom"])
     return pre, table
