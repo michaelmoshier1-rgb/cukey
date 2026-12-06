@@ -379,7 +379,8 @@ def status(ev, n_games):
         return "Quiet"          # trained, but it hasn't predicted any move big enough to act on
     p = ev.get("p") or 0
     if ev["clv_n"] < 100:
-        return "Early"
+        # a small sample can still go active if the evidence is already very strong (low-volume markets like NCAAF)
+        return "Medium" if ev["clv_n"] >= C.SMALL_SAMPLE_MIN and p >= C.SMALL_SAMPLE_CONF else "Early"
     return "Proven" if p >= 0.95 else "High" if p >= 0.85 else "Medium" if p >= 0.6 else "Low"
 
 
