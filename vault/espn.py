@@ -410,10 +410,11 @@ def core_odds(sport, eid):
         rows["mc_a"].append(_cv(dget(A, "close", "moneyLine"), True) or num(A.get("moneyLine")))
     md = {k: _median(v) for k, v in rows.items()}
     half = lambda x: None if x is None else round(x * 2) / 2
-    pr = lambda x: -110.0 if x is None else float(round(x))
+    pr = lambda x: -110.0 if x is None or abs(x) < 100 else float(round(x))
     out = {"book": f"market median ({len(books)} books)"}
-    mlo = [pr(md["mo_h"]), pr(md["mo_a"])] if md["mo_h"] and md["mo_a"] else None
-    mlc = [pr(md["mc_h"]), pr(md["mc_a"])] if md["mc_h"] and md["mc_a"] else None
+    ok = lambda x: x is not None and abs(x) >= 100
+    mlo = [float(round(md["mo_h"])), float(round(md["mo_a"]))] if ok(md["mo_h"]) and ok(md["mo_a"]) else None
+    mlc = [float(round(md["mc_h"])), float(round(md["mc_a"]))] if ok(md["mc_h"]) and ok(md["mc_a"]) else None
     if md["sc"] is not None or md["so"] is not None:
         sc = [half(md["sc"] if md["sc"] is not None else md["so"]), pr(md["spc_h"]), pr(md["spc_a"])]
         so = [half(md["so"]), pr(md["spo_h"]), pr(md["spo_a"])] if md["so"] is not None else sc
