@@ -113,6 +113,8 @@ def realized(sport, g, tv):
 
 def update(store, sport, games, now, max_summaries=60):
     """Every run: refresh injury reports (and football weather) for games in the next 36h; time-stamp any change."""
+    if C.SPORTS[sport].get("tennis"):
+        return 0                                    # no injury feed for tennis
     stamp = now.isoformat(timespec="minutes")
     soon = [g for g in games if g.get("state") == "pre" and 0 < (parse_t(g["start"]) - now).total_seconds() < 36 * 3600]
     if not soon:
