@@ -16,8 +16,8 @@ import math
 from . import config as C, news
 from .util import parse_t
 
-ELO_K = {"nfl": 20, "ncaaf": 22, "nba": 18, "ncaab": 22, "nhl": 8}
-ELO_PTS = {"nfl": 25.0, "ncaaf": 22.0, "nba": 28.0, "ncaab": 26.0, "nhl": 140.0}   # Elo points per point of spread
+ELO_K = {"nfl": 20, "ncaaf": 22, "nba": 18, "ncaab": 22, "nhl": 8, "epl": 20}
+ELO_PTS = {"nfl": 25.0, "ncaaf": 22.0, "nba": 28.0, "ncaab": 26.0, "nhl": 140.0, "epl": 160.0}   # Elo points per point of spread
 FORM_A = 0.3
 
 
@@ -130,7 +130,7 @@ def build(games, sport, with_table=False, known_before=None):
                 TP[h] = TP.get(h, 0) + 0.05 * z; TP[a] = TP.get(a, 0) + 0.05 * z
                 em += 0.01 * ((oh + oa) / 2 - em); tm += 0.01 * (poss - tm)
         else:
-            key = "ypp" if sport in ("nfl", "ncaaf") else "shots" if sport == "nhl" else None
+            key = "ypp" if sport in ("nfl", "ncaaf") else "shots" if sport in ("nhl", "epl") else None
             if key and bh.get(key) is not None and ba.get(key) is not None:
                 vh, va = bh[key], ba[key]
                 if em is None:
