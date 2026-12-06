@@ -320,6 +320,11 @@ def record_intraday(bets, now):
     today = [b for b in bets.values() if b["date"] == day and b["result"] != "void"]
     path = os.path.join(INTRA, f"{day}.json")
     hist = [] if INTRA_RESET == day else load(path, [])
+    if not today and hist:
+        hist = []                                  # no bets on today's games: nothing to chart (clears leftovers)
+        save(path, hist)
+    elif INTRA_RESET == day:
+        save(path, hist)
     vals = [(b["clv"] if b["close_final"] else b["live_clv"], b) for b in today]
     vals = [(c, b) for c, b in vals if c is not None]
     if vals:
