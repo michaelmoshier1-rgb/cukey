@@ -92,7 +92,7 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
             cp = lock_cp(md)
             live = ready(md) and sp not in C.HOLD_SPORTS
             locks.setdefault(sp, {})[mk] = dict(cp=cp, live=live, status=md.get("status"),
-                                                when=("lines open ~" + OP.describe(oi)) if cp == "open" else f"{cp}h before tip")
+                                                when=("lines open ~" + OP.describe(oi)) if cp == "open" else (f"{cp[1:]}h after lines open (~{OP.describe(oi)})" if isinstance(cp, str) else f"{cp}h before tip"))
             for g in allg[sp]:
                 if g.get("state") != "pre" or parse_t(g["start"]) <= now:
                     continue
