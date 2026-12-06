@@ -252,7 +252,7 @@ let TAB = (() => { try { return localStorage.getItem('ck_tab') || 'slip'; } catc
 let MT = (() => { try { return localStorage.getItem('ck_mt') || 'model'; } catch (e) { return 'model'; } })();
 let MS = (() => { try { return localStorage.getItem('ck_ms') || 'ncaab'; } catch (e) { return 'ncaab'; } })();
 let MM = (() => { try { return localStorage.getItem('ck_mm') || 'spread'; } catch (e) { return 'spread'; } })();
-let RNG = (() => { try { return localStorage.getItem('ck_rng') || '1D'; } catch (e) { return '1D'; } })();
+let RNG = 'ALL';   // the Results chart always opens on All time
 const RANGES = [['1D', 'Today'], ['1W', 'Past week'], ['1M', 'Past month'], ['3M', 'Past 3 months'], ['YTD', 'Year to date'], ['ALL', 'All time']];
 
 const pad = n => String(n).padStart(2, '0');
@@ -613,7 +613,7 @@ function streakBadge(st) {
   return `<div class="stk" style="color:${c}">${ico}<span>${st.n}</span></div>`;
 }
 function boardTile(k, S, x, st) {
-  const pc = v => v == null ? '<span class="nil">—</span>' : `<span class="${cls(v)}">${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}%</span>`;
+  const pc = v => v == null ? '<span class="nil">—</span>' : `<span class="${cls(v)}">${Math.abs(v * 100).toFixed(1)}%</span>`;
   return `<div class="kpi bt ${x}" style="position:relative">${streakBadge(st)}<div class="k">${k}</div><div class="v ${cls(S.u)}">${sgnP(S.u)}u</div>
     <div class="rec2">${rec(S)}</div>
     <div class="ln"><span class="lb">ROI</span>${pc(S.roi)}</div>
@@ -671,7 +671,7 @@ function renderResults(m, D) {
     return `<div class="drow"><span>${dayName(d)}<span class="rec">${rec(s)}${s.pending ? ' · ' + s.pending + ' pending' : ''}</span></span><b class="${g ? cls(s.u) : ''}">${g ? sgnP(s.u) + 'u' : '<span style="color:var(--muted);font-weight:500">pending</span>'}</b></div>`; }).join('')
     : '<div class="empty">No bets yet.</div>') + `</div>`;
   m.innerHTML = h;
-  m.querySelectorAll('.rng button').forEach(b => b.onclick = () => { RNG = b.dataset.r; try { localStorage.setItem('bs_rng', RNG); } catch (e) {} renderResults(m, D); });
+  m.querySelectorAll('.rng button').forEach(b => b.onclick = () => { RNG = b.dataset.r; renderResults(m, D); });
   drawPL(all, D, T);
 }
 function summ(bs) {
