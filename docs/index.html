@@ -217,6 +217,16 @@ details.day.dup{border-color:var(--green)}details.day.ddn{border-color:var(--red
 
 .bl5 th:nth-child(1){width:22%}.bl5 th:nth-child(2){width:40%}.bl5 th:nth-child(3){width:13%}.bl5 th:nth-child(4){width:12%}.bl5 th:nth-child(5){width:13%}
 .blt td.bet .bt{display:block;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.mst{font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;border-radius:6px;padding:3px 8px}
+.mst.active{background:rgba(0,200,5,.15);color:var(--green)}.mst.trend{background:rgba(255,214,10,.14);color:var(--gold)}.mst.off{background:var(--card2);color:var(--muted)}.mst.early{background:rgba(110,168,254,.13);color:#6ea8fe}
+.mcf{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}
+details.mdl[open]{border-color:#3a3a3e}details.mdl .body{padding:0 10px 10px}
+.mpan{background:#0d0d0f;margin-bottom:10px}.mhd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}
+.mtt{font-size:15px;font-weight:700}.msb{color:var(--muted);font-size:12.5px;margin-top:3px}.mbig{font-size:26px;font-weight:800;line-height:1.1}
+.mft{font-size:13px;margin-top:6px;line-height:1.6}
+.agt{width:100%;border-collapse:collapse;font-size:13px}.agt th{color:var(--muted);font-weight:600;text-align:right;padding:8px 6px;border-bottom:1px solid var(--line)}
+.agt td{text-align:right;padding:9px 6px;border-bottom:1px solid var(--line)}.agt th.l,.agt td.l{text-align:left}.agt tr:last-child td{border-bottom:0}
+.tchip{background:rgba(0,200,5,.15);color:var(--green);font-weight:800;border-radius:999px;padding:3px 9px}
 </style>
 </head>
 <body>
@@ -402,18 +412,98 @@ function combinedClvToday(Dd) {
   return (c.points || []).map(p => ({ms: new Date(p.t).getTime(), avg: p.avg, xp: p.xp, n: p.n, final: p.final})).sort((a, b) => a.ms - b.ms);
 }
 
-// ---- Model tab: sub-tabs ----
+// ---- Model tab: one toggle per sport x line type, sorted by confidence ----
+const MKN = {spread: 'Spreads', total: 'Totals', ml: 'Moneylines'};
+const OPENM = new Set();
+const confCol = p => p == null ? 'var(--muted)' : p >= .95 ? 'var(--gold)' : p >= .6 ? 'var(--green)' : p >= .5 ? 'var(--muted)' : 'var(--red)';
+function modelState(sp, md) {
+  const E = md.eval || {}, held = (D.hold || {})[sp];
+  if (!held && ['Medium', 'High', 'Proven'].includes(md.status)) return ['active', 'Active'];
+  if ((E.clv || 0) > 0 && (E.p || 0) >= .6) return ['trend', 'Trending'];
+  if (['Learning', 'Quiet', 'Early'].includes(md.status) || E.p == null) return ['early', 'Too early'];   // not enough tested bets to judge yet
+  return ['off', 'Inactive'];
+}
 function renderModel(m) {
-  const subs = [['model', 'Model'], ['fair', 'Fair line'], ['teams', 'Teams'], ['lines', 'Lines'], ['signals', 'Signals'], ['data', 'Data']];
-  m.innerHTML = `<div class="chips mtab">${subs.map(([k, l]) => `<button class="chip ${k === MT ? 'on' : ''}" data-mt="${k}">${l}</button>`).join('')}</div><div id="msub"></div>`;
-  m.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { MT = b.dataset.mt; keep('ck_mt', MT); renderModel(m); });
-  const sub = document.getElementById('msub');
-  if (MT === 'lines') return renderLines(sub);
-  if (MT === 'signals') return renderSignals(sub);
-  if (MT === 'data') return renderData(sub);
-  if (MT === 'fair') return renderFair(sub);
-  if (MT === 'teams') return renderTeams(sub);
-  renderModelCore(sub);
+  const rows = [];
+  D.sports.forEach(s => Object.entries(D.models[s.key] || {}).forEach(([mk, md]) => {
+    if (!md || typeof md !== 'object' || !md.status) return;
+    rows.push({sp: s.key, mk, md, E: md.eval || {}, st: modelState(s.key, md)});
+  }));
+  rows.sort((a, b) => ((b.E.p ?? -1) - (a.E.p ?? -1)) || ((b.E.clv_n || 0) - (a.E.clv_n || 0)));
+  m.innerHTML = '<div style="height:8px"></div>' + rows.map(r => {
+    const id = r.sp + '|' + r.mk, p = r.E.p;
+    return `<details class="slot mdl" data-id="${id}" ${OPENM.has(id) ? 'open' : ''}>
+      <summary><span class="t" style="color:var(--text);font-size:15px">${lbl(r.sp)} ${MKN[r.mk]}</span>
+        <span class="mst ${r.st[0]}">${r.st[1]}</span><span class="s"></span>
+        <span class="mcf" style="color:${confCol(p)}">${p == null ? '—' : Math.round(p * 100) + '%'}</span><span class="chev">›</span></summary>
+      <div class="body"><div class="mbx" id="mb-${r.sp}-${r.mk}"></div></div></details>`;
+  }).join('') + (rows.length ? '' : '<div class="panel"><div class="empty">No models yet.</div></div>');
+  const fill = d => { const [sp, mk] = d.dataset.id.split('|'); const r = rows.find(x => x.sp === sp && x.mk === mk);
+    document.getElementById(`mb-${sp}-${mk}`).innerHTML = confPanel(r) + agreePanel(r); drawConf(r); };
+  m.querySelectorAll('details.mdl').forEach(d => {
+    if (d.open) fill(d);
+    d.addEventListener('toggle', () => { if (d.open) { OPENM.add(d.dataset.id); fill(d); } else OPENM.delete(d.dataset.id); });
+  });
+}
+function projection(E) {   // next 30 days at the model's tested pace and CLV, 1u bets at -110
+  const n = E.clv_n || 0, dl = (E.daily || []).filter(x => x.n);
+  if (!n || E.clv == null || !dl.length) return null;
+  const last = new Date(dl[dl.length - 1].d + 'T12:00'), since = new Date(last.getTime() - 60 * 864e5);
+  const recent = dl.filter(x => new Date(x.d + 'T12:00') >= since), rn = recent.reduce((a, x) => a + x.n, 0);
+  const span = Math.max(1, (last - new Date(dl[0].d + 'T12:00')) / 864e5 + 1);
+  const rate = rn ? rn / 60 : n / span, dec = 1 + 100 / 110, be = 1 / dec;
+  const ev = (be + E.clv) * dec - 1, n30 = rate * 30, mu = n30 * ev, sd = Math.sqrt(n30) * .95;
+  return {rate, ev, mu, lo: mu - 1.645 * sd, hi: mu + 1.645 * sd};
+}
+function confPanel(r) {
+  const E = r.E, hist = (D.history || []).filter(x => x.sport === r.sp && x.mkt === r.mk && x.p != null).sort((a, b) => a.date.localeCompare(b.date));
+  const p = E.p, prev = hist.length > 1 ? hist[hist.length - 2].p : null, arr = p == null || prev == null || p === prev ? '' : p > prev ? '▲' : '▼';
+  const pj = projection(E);
+  return `<div class="panel mpan"><div class="mhd"><div><div class="mtt">Model confidence</div><div class="msb">${(E.clv_n || 0).toLocaleString()} bets</div></div>
+      <div style="text-align:right"><div class="mbig" style="color:${confCol(p)}">${p == null ? '—' : Math.round(p * 100) + '%'}${arr ? ` <span style="font-size:20px">${arr}</span>` : ''}</div>
+      <div class="msb">CLV <span class="${cls(E.clv)}" style="font-weight:700">${E.clv == null ? '—' : sgn(E.clv * 100, 2) + '%'}</span></div></div></div>
+    <div id="cf-${r.sp}-${r.mk}"></div>
+    ${pj ? `<div class="mft"><span style="color:#6ea8fe">Next 30 days</span> <b class="${cls(pj.mu)}">${sgnP(pj.mu, 1)}u</b><br>Range <b class="up">${sgnP(pj.hi, 0)}u</b> to <b class="down">${sgnP(pj.lo, 0)}u</b></div>`
+      : `<div class="mft" style="color:var(--muted)">Projection starts once the model has graded test bets.</div>`}</div>`;
+}
+function drawConf(r) {
+  const el = document.getElementById(`cf-${r.sp}-${r.mk}`); if (!el) return;
+  const hist = (D.history || []).filter(x => x.sport === r.sp && x.mkt === r.mk && x.p != null).sort((a, b) => a.date.localeCompare(b.date));
+  const W = Math.max(300, el.clientWidth || 600), H = 220, L = 42, R = 46, T = 12, B = 24, today = new Date(); today.setHours(12, 0, 0, 0);
+  const t0 = hist.length ? new Date(hist[0].date + 'T12:00').getTime() : today.getTime() - 864e5, tn = today.getTime(), t1 = tn + 30 * 864e5;
+  const x = t => L + (W - L - R) * (t - t0) / (t1 - t0), y = v => T + (H - T - B) * (1 - v);
+  let g = [0, .25, .5, .75, 1].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${v === .5 ? '#8a8a8a' : '#262626'}" ${v === .5 ? 'stroke-dasharray="1.5 6" stroke-linecap="round"' : ''}/><text x="${L - 8}" y="${y(v) + 3.5}" text-anchor="end">${v * 100}%</text>`).join('');
+  g += `<line x1="${L}" x2="${W - R}" y1="${y(.95)}" y2="${y(.95)}" stroke="#ff4f9a" stroke-opacity=".8" stroke-dasharray="5 5"/><text x="${W - R}" y="${y(.95) - 5}" text-anchor="end" style="fill:#ff4f9a">proven 95%</text>`;
+  g += `<line x1="${x(tn)}" x2="${x(tn)}" y1="${T}" y2="${H - B}" stroke="#666" stroke-dasharray="2 4"/>`;
+  const pj = projection(r.E);
+  if (pj) {
+    const U = Math.max(Math.abs(pj.hi), Math.abs(pj.lo), 1) * 1.15, yu = v => y(.5 + v / (2 * U)), N = 30;
+    let top = '', bot = '', mid = '';
+    for (let i = 0; i <= N; i++) { const f = i / N, tt = tn + f * 30 * 864e5, m = pj.mu * f, s = (pj.hi - pj.mu) * Math.sqrt(f);
+      top += `${i ? 'L' : 'M'}${x(tt).toFixed(1)},${yu(m + s).toFixed(1)}`; bot = `L${x(tt).toFixed(1)},${yu(m - s).toFixed(1)}` + bot; mid += `${i ? 'L' : 'M'}${x(tt).toFixed(1)},${yu(m).toFixed(1)}`; }
+    g += `<path d="${top}${bot}Z" fill="#6ea8fe" fill-opacity=".10"/><path d="${mid}" fill="none" stroke="#6ea8fe" stroke-width="2.2" stroke-dasharray="5 4"/>`;
+    const ut = Math.round(U * .8);
+    g += [[ut, `+${ut}u`], [0, '0u'], [-ut, `−${ut}u`]].map(([v, t]) => `<text x="${W - R + 8}" y="${yu(v) + 3.5}" style="fill:#6ea8fe">${t}</text>`).join('');
+  }
+  if (hist.length) {
+    const c = confCol(hist[hist.length - 1].p), pts = hist.map(h => [new Date(h.date + 'T12:00').getTime(), h.p]);
+    if (pts.length === 1) pts.unshift([pts[0][0] - 864e5, pts[0][1]]);
+    g += `<path d="${smoothPath(pts.map(q => [x(q[0]), y(q[1])]))}" fill="none" stroke="${c}" stroke-width="2.6" stroke-linejoin="round"/><circle cx="${x(pts[pts.length - 1][0])}" cy="${y(pts[pts.length - 1][1])}" r="5" fill="${c}"/>`;
+  }
+  const dn = t => new Date(t).toLocaleDateString([], {month: 'short', day: 'numeric'});
+  g += `<text x="${L}" y="${H - 6}">${dn(t0)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${dn(t1)}</text>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${g}</svg>`;
+}
+function agreePanel(r) {
+  const E = r.E, by = E.by_cp || {}, ks = (D.checkpoints || []).filter(k => by[k] && (by[k].games || 0) >= 20);
+  const pc = (v, good) => v == null ? '<span style="color:var(--muted)">—</span>' : `<span class="${good(v) ? 'up' : 'down'}">${Math.round(v * 100)}%</span>`;
+  return `<div class="panel mpan"><div class="mtt" style="margin-bottom:8px">Market agreement</div>
+    ${ks.length ? `<table class="agt"><tr><th class="l">When</th><th>Games</th><th>Toward</th><th>Gap</th><th>Trust</th></tr>
+      ${ks.map(k => { const c = by[k], tr = c.trust == null ? '—' : c.trust > 1 ? '100%+' : Math.round(c.trust * 100) + '%';
+        return `<tr><td class="l">${k === 'open' ? 'Opening line' : k + 'h before'}</td><td>${(c.games || 0).toLocaleString()}</td><td>${pc(c.toward, v => v >= .5)}</td><td>${pc(c.conv, v => v > 0)}</td>
+          <td>${k === E.sweet && c.trust != null ? `<span class="tchip">${tr}</span>` : `<span style="color:var(--muted)">${tr}</span>`}</td></tr>`; }).join('')}</table>
+      <div class="legend2">Every game, bet or not. <b>Toward</b> = how often the line moved toward Cukey's number. <b>Gap</b> = share of the gap to Cukey's number the market closed by tip. <b>Trust</b> = share of the model's predicted move that really happened (highlighted: the lock time).</div>`
+      : '<div class="empty">Fills in after the next daily refit.</div>'}</div>`;
 }
 
 function smoothPath(P) {   // rounded spline through every real point
