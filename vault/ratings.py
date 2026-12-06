@@ -21,7 +21,9 @@ ELO_PTS = {"nfl": 25.0, "ncaaf": 22.0, "nba": 28.0, "ncaab": 26.0, "nhl": 140.0}
 FORM_A = 0.3
 
 
-def build(games, sport, with_table=False):
+def build(games, sport, with_table=False, known_before=None):
+    """known_before: a datetime. Results of games that hadn't finished by then (start + 4h) are ignored, so every
+    rating is what Cukey would have known at that moment (used to rebuild past lock decisions without hindsight)."""
     cfg = C.SPORTS[sport]
     k, hfa, cap = cfg["k"], cfg["hfa"], 2.5 * cfg["sd"]
     O, Dd, N, ELO, FORM, LAST = {}, {}, {}, {}, {}, {}
@@ -77,6 +79,9 @@ def build(games, sport, with_table=False):
             if ab.get("home") is not None and ab.get("away") is not None:
                 rec["absent"] = [ab["home"][0], ab["away"][0], ab["home"][1], ab["away"][1]]
         pre[g["id"]] = rec
+        if known_before is not None and (st - known_before).total_seconds() > -4 * 3600:
+            LAST[h] = LAST[a] = st                  # on the schedule (rest days), but its result wasn't known yet
+            continue
         if r.get("hs") is None:
             continue
         hs, as_ = r["hs"], r["as"]
