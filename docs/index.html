@@ -504,8 +504,7 @@ function agreePanel(r) {
     ${ks.length ? `<table class="agt"><tr><th class="l">When</th><th>Games</th><th>Toward</th><th>Gap</th><th>Trust</th></tr>
       ${ks.map(k => { const c = by[k], tr = c.trust == null ? '—' : c.trust > 1 ? '100%+' : Math.round(c.trust * 100) + '%';
         return `<tr><td class="l">${cpLong(k)}</td><td>${(c.games || 0).toLocaleString()}</td><td>${pc(c.toward, v => v >= .5)}</td><td>${pc(c.conv, v => v > 0)}</td>
-          <td>${k === E.sweet && c.trust != null ? `<span class="tchip">${tr}</span>` : `<span style="color:var(--muted)">${tr}</span>`}</td></tr>`; }).join('')}</table>
-      <div class="legend2">Every game, bet or not. <b>Toward</b> = how often the line moved toward Cukey's number. <b>Gap</b> = share of the gap to Cukey's number the market closed by tip. <b>Trust</b> = share of the model's predicted move that really happened (highlighted: the lock time).</div>`
+          <td>${k === E.sweet && c.trust != null ? `<span class="tchip">${tr}</span>` : `<span style="color:var(--muted)">${tr}</span>`}</td></tr>`; }).join('')}</table>`
       : '<div class="empty">Fills in after the next daily refit.</div>'}</div>`;
 }
 
