@@ -7916,32 +7916,32 @@
     "open": 4368
    },
    "weights": [
-    0.1528,
-    0.0184,
+    0.1519,
+    0.0159,
     0.0,
-    0.0271,
-    -0.0135,
-    0.263,
-    0.0942,
-    0.1118,
-    0.0689,
-    0.0498,
-    -0.094,
-    -0.1123,
-    -0.1325,
-    -0.1322,
-    -0.1256,
-    -0.1311,
-    -0.0201,
-    0.0082,
-    -0.0274,
-    -0.0343,
-    -0.0614
+    0.0274,
+    -0.0125,
+    0.2869,
+    0.0991,
+    0.112,
+    0.0691,
+    0.0522,
+    -0.0944,
+    -0.1129,
+    -0.133,
+    -0.1326,
+    -0.126,
+    -0.1315,
+    -0.0202,
+    0.0081,
+    -0.0275,
+    -0.0346,
+    -0.0616
    ],
    "eval": {
     "n": 43081,
     "calls": 10,
-    "mae_model": 1.831,
+    "mae_model": 1.83,
     "mae_naive": 1.795,
     "hit": 0.2,
     "clv": -0.0114,
@@ -7954,20 +7954,20 @@
       "clv": 0.0015,
       "se": null,
       "low": null,
-      "conv": 0.02,
-      "games": 3066,
-      "toward": 0.519,
-      "trust": 1.148
+      "conv": 0.017,
+      "games": 3065,
+      "toward": 0.497,
+      "trust": 0.93
      },
      "o4": {
       "n": 1,
       "clv": -0.0184,
       "se": null,
       "low": null,
-      "conv": 0.017,
-      "games": 3051,
-      "toward": 0.52,
-      "trust": 0.963
+      "conv": 0.015,
+      "games": 3050,
+      "toward": 0.495,
+      "trust": 0.754
      },
      "o6": {
       "n": 1,
@@ -7975,29 +7975,29 @@
       "se": null,
       "low": null,
       "conv": 0.01,
-      "games": 3011,
-      "toward": 0.507,
-      "trust": 0.746
+      "games": 3010,
+      "toward": 0.482,
+      "trust": 0.534
      },
      "18": {
       "n": 1,
       "clv": -0.0184,
       "se": null,
       "low": null,
-      "conv": 0.013,
-      "games": 2138,
-      "toward": 0.517,
-      "trust": 0.897
+      "conv": 0.009,
+      "games": 2137,
+      "toward": 0.504,
+      "trust": 0.799
      },
      "12": {
       "n": 1,
       "clv": -0.0184,
       "se": null,
       "low": null,
-      "conv": 0.009,
-      "games": 2855,
-      "toward": 0.506,
-      "trust": 0.366
+      "conv": 0.008,
+      "games": 2854,
+      "toward": 0.486,
+      "trust": 0.296
      },
      "9": {
       "n": 1,
@@ -8005,39 +8005,39 @@
       "se": null,
       "low": null,
       "conv": 0.002,
-      "games": 2974,
-      "toward": 0.498,
-      "trust": 0.176
+      "games": 2973,
+      "toward": 0.48,
+      "trust": 0.298
      },
      "6": {
       "n": 1,
       "clv": -0.0084,
       "se": null,
       "low": null,
-      "conv": -0.001,
-      "games": 3031,
-      "toward": 0.498,
-      "trust": 0.097
+      "conv": 0.0,
+      "games": 3030,
+      "toward": 0.489,
+      "trust": 0.219
      },
      "3": {
       "n": 1,
       "clv": -0.0084,
       "se": null,
       "low": null,
-      "conv": -0.001,
-      "games": 3071,
-      "toward": 0.479,
-      "trust": 0.021
+      "conv": -0.002,
+      "games": 3070,
+      "toward": 0.46,
+      "trust": 0.0
      },
      "2": {
       "n": 1,
       "clv": -0.0084,
       "se": null,
       "low": null,
-      "conv": 0.001,
-      "games": 3078,
-      "toward": 0.504,
-      "trust": 0.083
+      "conv": -0.0,
+      "games": 3077,
+      "toward": 0.509,
+      "trust": 0.013
      },
      "1": {
       "n": 1,
@@ -8045,18 +8045,18 @@
       "se": null,
       "low": null,
       "conv": 0.004,
-      "games": 3084,
-      "toward": 0.472,
-      "trust": 0.341
+      "games": 3083,
+      "toward": 0.444,
+      "trust": 0.242
      },
      "open": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.044,
-      "games": 3084,
-      "toward": 0.54,
+      "conv": 0.042,
+      "games": 3083,
+      "toward": 0.515,
       "trust": 1.25
      },
      "o1": {
@@ -8064,9 +8064,9 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.028,
-      "games": 3081,
-      "toward": 0.533,
+      "conv": 0.025,
+      "games": 3080,
+      "toward": 0.511,
       "trust": 1.25
      },
      "o2": {
@@ -8074,9 +8074,9 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.023,
-      "games": 3077,
-      "toward": 0.519,
+      "conv": 0.02,
+      "games": 3076,
+      "toward": 0.504,
       "trust": 1.25
      },
      "36": {
@@ -8084,40 +8084,40 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.012,
-      "games": 476,
-      "toward": 0.504,
-      "trust": 1.118
+      "conv": 0.017,
+      "games": 475,
+      "toward": 0.489,
+      "trust": 1.183
      },
      "24": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.008,
-      "games": 1137,
-      "toward": 0.501,
-      "trust": 0.841
+      "conv": 0.0,
+      "games": 1136,
+      "toward": 0.483,
+      "trust": 0.438
      },
      "48": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.025,
-      "games": 225,
-      "toward": 0.51,
-      "trust": 1.042
+      "conv": 0.013,
+      "games": 224,
+      "toward": 0.513,
+      "trust": 0.558
      },
      "72": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.039,
+      "conv": 0.028,
       "games": 39,
-      "toward": 0.5,
-      "trust": 0.817
+      "toward": 0.526,
+      "trust": 0.681
      }
     },
     "sweet": null,
@@ -8125,7 +8125,7 @@
      "measured": false,
      "n": 10
     },
-    "trust": 0.943,
+    "trust": 0.833,
     "daily": [
      {
       "d": "2026-07-26",
@@ -8148,32 +8148,32 @@
     "open": 4298
    },
    "weights": [
-    0.14,
-    0.0173,
+    0.1359,
+    0.019,
     0.0,
-    0.0263,
-    -0.0329,
-    0.5026,
-    -0.1129,
-    -0.1222,
-    0.016,
-    -0.0442,
-    0.0209,
-    -0.0186,
+    0.0266,
+    -0.0322,
+    0.4911,
+    -0.1172,
+    -0.1246,
+    0.0138,
+    -0.0466,
+    0.0205,
+    -0.0184,
     -0.035,
-    -0.067,
-    -0.082,
-    -0.0889,
-    -0.0025,
+    -0.0669,
+    -0.0819,
+    -0.0888,
+    -0.0024,
     0.0224,
     0.013,
-    -0.0183,
-    0.0159
+    -0.0182,
+    0.016
    ],
    "eval": {
     "n": 42940,
     "calls": 0,
-    "mae_model": 1.735,
+    "mae_model": 1.738,
     "mae_naive": 1.709,
     "hit": null,
     "clv": null,
@@ -8186,9 +8186,9 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.007,
+      "conv": 0.011,
       "games": 3096,
-      "toward": 0.513,
+      "toward": 0.519,
       "trust": 1.25
      },
      "o1": {
@@ -8196,9 +8196,9 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.01,
+      "conv": 0.014,
       "games": 3091,
-      "toward": 0.519,
+      "toward": 0.521,
       "trust": 1.25
      },
      "o2": {
@@ -8206,9 +8206,9 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.006,
+      "conv": 0.01,
       "games": 3080,
-      "toward": 0.513,
+      "toward": 0.519,
       "trust": 1.25
      },
      "o3": {
@@ -8216,9 +8216,9 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.008,
+      "conv": 0.01,
       "games": 3068,
-      "toward": 0.521,
+      "toward": 0.526,
       "trust": 1.25
      },
      "o4": {
@@ -8226,9 +8226,9 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.009,
+      "conv": 0.01,
       "games": 3051,
-      "toward": 0.524,
+      "toward": 0.529,
       "trust": 1.25
      },
      "o6": {
@@ -8236,49 +8236,49 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.006,
+      "conv": 0.007,
       "games": 3022,
-      "toward": 0.515,
-      "trust": 1.169
+      "toward": 0.518,
+      "trust": 1.075
      },
      "12": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.006,
-      "games": 2824,
-      "toward": 0.517,
-      "trust": 1.149
+      "conv": 0.008,
+      "games": 2823,
+      "toward": 0.506,
+      "trust": 1.12
      },
      "9": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.002,
+      "conv": 0.003,
       "games": 2990,
       "toward": 0.521,
-      "trust": 0.756
+      "trust": 0.726
      },
      "6": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.001,
+      "conv": 0.002,
       "games": 3037,
-      "toward": 0.508,
-      "trust": 0.411
+      "toward": 0.506,
+      "trust": 0.379
      },
      "3": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": -0.001,
+      "conv": 0.0,
       "games": 3074,
-      "toward": 0.506,
+      "toward": 0.517,
       "trust": 0.0
      },
      "2": {
@@ -8286,9 +8286,9 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.001,
+      "conv": 0.002,
       "games": 3089,
-      "toward": 0.527,
+      "toward": 0.525,
       "trust": 0.0
      },
      "1": {
@@ -8298,7 +8298,7 @@
       "low": null,
       "conv": 0.0,
       "games": 3096,
-      "toward": 0.55,
+      "toward": 0.53,
       "trust": 0.0
      },
      "24": {
@@ -8306,50 +8306,50 @@
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.018,
-      "games": 1091,
-      "toward": 0.55,
-      "trust": 1.25
+      "conv": 0.014,
+      "games": 1090,
+      "toward": 0.53,
+      "trust": 1.047
      },
      "18": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.007,
-      "games": 1951,
-      "toward": 0.535,
-      "trust": 0.527
+      "conv": 0.009,
+      "games": 1950,
+      "toward": 0.517,
+      "trust": 0.629
      },
      "48": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.019,
-      "games": 195,
-      "toward": 0.512,
-      "trust": 0.436
+      "conv": 0.008,
+      "games": 194,
+      "toward": 0.472,
+      "trust": 0.0
      },
      "36": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": 0.022,
-      "games": 394,
-      "toward": 0.54,
-      "trust": 0.982
+      "conv": 0.02,
+      "games": 393,
+      "toward": 0.512,
+      "trust": 0.667
      },
      "72": {
       "n": 0,
       "clv": null,
       "se": null,
       "low": null,
-      "conv": -0.008,
+      "conv": -0.015,
       "games": 38,
-      "toward": 0.579,
-      "trust": 0.065
+      "toward": 0.474,
+      "trust": 0.0
      }
     },
     "sweet": null,
@@ -8357,7 +8357,7 @@
      "measured": false,
      "n": 0
     },
-    "trust": 0.89,
+    "trust": 0.889,
     "daily": []
    },
    "status": "Quiet"
