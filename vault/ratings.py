@@ -24,6 +24,9 @@ FORM_A = 0.3
 def build(games, sport, with_table=False, known_before=None):
     """known_before: a datetime. Results of games that hadn't finished by then (start + 4h) are ignored, so every
     rating is what Cukey would have known at that moment (used to rebuild past lock decisions without hindsight)."""
+    if C.SPORTS[sport].get("tennis"):
+        from . import tennis
+        return tennis.build(games, sport, with_table, known_before)
     cfg = C.SPORTS[sport]
     k, hfa, cap = cfg["k"], cfg["hfa"], 2.5 * cfg["sd"]
     O, Dd, N, ELO, FORM, LAST = {}, {}, {}, {}, {}, {}
