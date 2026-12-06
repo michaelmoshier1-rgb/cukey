@@ -8,7 +8,7 @@ A match record matches the team-sport layout:
   home = the first player in Kalshi's listing, away = the other (always neutral), start = Kalshi's scheduled time
   snaps [t, None x6, ml_home, ml_away]   close = last reading before the scheduled start   result {hs, as} = 1/0
 Backfill: every settled match Kalshi has listed, with hourly prices from open to start (Kalshi candlesticks)."""
-import sys, time, urllib.parse
+import json, os, sys, time, urllib.parse
 from datetime import datetime, timedelta, timezone
 
 from . import config as C
@@ -284,7 +284,8 @@ def backfill(sport, store):
             print(f"{sport}: {added} matches backfilled", flush=True)
     store.flush()
     vs = verify_starts(store, sport)
-    return dict(settled_markets=len(mk), historical=n_hist, added=added, cleaned=n_clean, real_starts=vs)
+    pts = attach_points(store, sport)
+    return dict(settled_markets=len(mk), historical=n_hist, added=added, cleaned=n_clean, real_starts=vs, points=pts)
 
 
 
@@ -314,11 +315,17 @@ def espn_matches(sport, d0, d1, step=1):
         for ev in data.get("events") or []:
             for gr in ev.get("groupings") or []:
                 for c in gr.get("competitions") or []:
+                    comps = c.get("competitors") or []
                     names = [_norm(((x.get("athlete") or {}).get("displayName")) or (x.get("athlete") or {}).get("shortName"))
-                             for x in c.get("competitors") or []]
+                             for x in comps]
                     t = c.get("startDate") or c.get("date")
                     if len(names) == 2 and all(names) and t:
-                        out[c["id"]] = dict(t=parse_t(t).astimezone(ET), names=frozenset(names),
+                        games, sets = {}, {}
+                        for nm, x in zip(names, comps):          # games won per player, from the set scores
+                            ls = x.get("linescores") or []
+                            games[nm] = sum(float(l.get("value") or 0) for l in ls)
+                            sets[nm] = len(ls)
+                        out[c["id"]] = dict(t=parse_t(t).astimezone(ET), names=frozenset(names), games=games,
                                             state=((c.get("status") or {}).get("type") or {}).get("state"))
         d += timedelta(days=step)
     return list(out.values())
@@ -341,7 +348,17 @@ def _find(ix, rec):
 def apply_start(rec, m):
     """Use ESPN's real start: drop readings from it on, and re-set the open/close/grade. Returns True if changed."""
     real = m["t"].isoformat(timespec="minutes")
-    changed = rec.get("real_start") != real or rec.get("unverified")
+    gw = None
+    if m["state"] == "post" and sum(m.get("games", {}).values()) > 0:
+        h, a = _norm(rec["home"].get("name") or rec["home"].get("short")), _norm(rec["away"].get("name") or rec["away"].get("short"))
+        if h in m["games"] and a in m["games"]:
+            gw = [m["games"][h], m["games"][a]]
+    if gw and rec.get("games_won") != gw:
+        rec["games_won"] = gw                       # games won by each player (feeds the point-level ratings)
+        changed_g = True
+    else:
+        changed_g = False
+    changed = rec.get("real_start") != real or rec.get("unverified") or changed_g
     rec["real_start"] = real
     rec.pop("unverified", None)
     cut = (m["t"] - timedelta(minutes=INPLAY_BUFFER_MIN)).isoformat(timespec="minutes")
@@ -391,6 +408,80 @@ def verify_starts(store, sport, d0=None, d1=None):
             n_bad += 1
     store.flush()
     return dict(matched=n_ok, unverified=n_bad)
+
+
+# ---------- point-level stats (Jeff Sackmann's match files: serve points played / won) ----------
+SACK = "https://raw.githubusercontent.com/JeffSackmann/tennis_{tour}/master/{tour}_matches{kind}_{year}.csv"
+
+
+def _int(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def sackmann(sport, years):
+    """Matches with serve stats: names, tournament start, total points won by each player."""
+    import csv, io, urllib.request
+    out = []
+    for y in years:
+        for kind in ("", "_qual_chall", "_qual_itf") if sport == "atp" else ("", "_qual_itf"):
+            url = SACK.format(tour=sport, kind=kind, year=y)
+            try:
+                with urllib.request.urlopen(url, timeout=60) as r:
+                    text = r.read().decode("utf-8", "ignore")
+            except Exception:
+                continue
+            for row in csv.DictReader(io.StringIO(text)):
+                wsv, w1, w2 = _int(row.get("w_svpt")), _int(row.get("w_1stWon")), _int(row.get("w_2ndWon"))
+                lsv, l1, l2 = _int(row.get("l_svpt")), _int(row.get("l_1stWon")), _int(row.get("l_2ndWon"))
+                if None in (wsv, w1, w2, lsv, l1, l2) or wsv + lsv < 20:
+                    continue
+                wn, ln = _norm(row.get("winner_name")), _norm(row.get("loser_name"))
+                d = row.get("tourney_date") or ""
+                if not (wn and ln and len(d) == 8):
+                    continue
+                won_w = (w1 + w2) + (lsv - l1 - l2)        # points won = serve points won + return points won
+                won_l = (l1 + l2) + (wsv - w1 - w2)
+                out.append(dict(names=frozenset([wn, ln]), d0=datetime(int(d[:4]), int(d[4:6]), int(d[6:]), tzinfo=ET),
+                                pts={wn: won_w, ln: won_l}, sv={wn: (w1 + w2, wsv), ln: (l1 + l2, lsv)},
+                                w=row.get("winner_name"), l=row.get("loser_name"), surface=(row.get("surface") or "").lower() or None,
+                                d=f"{d[:4]}-{d[4:6]}-{d[6:]}"))
+    return out
+
+
+def attach_points(store, sport):
+    """Add serve/return point totals to every stored match Sackmann's files cover (matched by players + week)."""
+    games = store.all(sport)
+    if not games:
+        return dict(points=0)
+    ys = sorted({int(g["start"][:4]) for g in games})
+    rows = sackmann(sport, list(range(ys[0] - 3, ys[-1] + 1)))
+    hist = [dict(d=r["d"], w=r["w"], l=r["l"], pw=r["pts"][_norm(r["w"])], pl=r["pts"][_norm(r["l"])],
+                 surface=r["surface"] if r["surface"] in ("hard", "clay", "grass") else ("hard" if r["surface"] == "carpet" else None))
+            for r in rows if r["w"] and r["l"]]
+    with open(os.path.join(C.DATA, f"tennis_history_{sport}.json"), "w") as f:      # warms the point ratings up
+        json.dump(sorted(hist, key=lambda h: h["d"]), f, separators=(",", ":"))
+    ix = {}
+    for r in rows:
+        ix.setdefault(r["names"], []).append(r)
+    n = 0
+    for g in games:
+        h, a = _norm(g["home"].get("name") or g["home"].get("short")), _norm(g["away"].get("name") or g["away"].get("short"))
+        st = parse_t(g["start"])
+        c = [r for r in ix.get(frozenset([h, a]), []) if -1 <= (st - r["d0"]).days <= 16]
+        if not c:
+            continue
+        r = min(c, key=lambda r: abs((st - r["d0"]).days))
+        pw = [r["pts"][h], r["pts"][a]]
+        sv = [list(r["sv"][h]), list(r["sv"][a])]
+        if g.get("points_won") != pw:
+            g["points_won"], g["serve"] = pw, sv
+            store.put(sport, g)
+            n += 1
+    store.flush()
+    return dict(sackmann_rows=len(rows), points=n)
 
 if __name__ == "__main__":
     st = Store()
