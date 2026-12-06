@@ -23,6 +23,7 @@ jobs:
       - name: Record lines, grade, model, page
         env:
           TZ: America/New_York
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}   # phone push when bets lock (blank = off)
         run: python -m vault.run
       - name: Save
         if: always()                 # keep the lines recorded this run even if a later step failed
