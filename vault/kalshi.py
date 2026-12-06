@@ -19,6 +19,8 @@ from .util import ET, now_et, parse_t
 API = "https://api.elections.kalshi.com/trade-api/v2"
 SERIES = {"atp": "KXATPMATCH", "wta": "KXWTAMATCH"}
 PAUSE = 0.07          # stay well under Kalshi's public rate limit
+MAX_OVERROUND = 1.06  # both players' asks must add up to 106% or less: a real two-sided market, not an empty book
+CLOSE_BEFORE_MIN = 30 # the close is the last reading at least this long before the scheduled start (no in-play prices)
 
 
 def p2am(p):
@@ -70,12 +72,48 @@ def _pairs(markets):
             yield et, sorted(ms, key=lambda m: m["ticker"])
 
 
+def _liquid(pa, pb):
+    """Both asks present and the book tight enough to be a real price (newly listed markets often show 93c/93c)."""
+    try:
+        pa, pb = float(pa), float(pb)
+    except (TypeError, ValueError):
+        return False
+    return 0.005 < pa < 0.995 and 0.005 < pb < 0.995 and pa + pb <= MAX_OVERROUND
+
+
+def _row(pa, pb):
+    return [None, None, None, None, None, None, p2am(pa), p2am(pb)] if _liquid(pa, pb) else None
+
+
 def _reading(a, b):
-    """[None x6, ml_a, ml_b] from each player's YES ask, or None if either side has no real offer."""
-    ha, hb = p2am(a.get("yes_ask_dollars")), p2am(b.get("yes_ask_dollars"))
-    if ha is None or hb is None:
-        return None
-    return [None, None, None, None, None, None, ha, hb]
+    """[None x6, ml_a, ml_b] from each player's YES ask, or None if the market isn't a real two-sided price yet."""
+    return _row(a.get("yes_ask_dollars"), b.get("yes_ask_dollars"))
+
+
+def _am2p(x):
+    return -x / (-x + 100) if x < 0 else 100 / (x + 100)
+
+
+def clean(rec):
+    """Drop stored readings that weren't a real market (empty book) or came too close to the start; reset the
+    open/close/grade from what's left. Returns True if anything changed."""
+    s = rec.get("snaps") or []
+    cut = (parse_t(rec["start"]) - timedelta(minutes=CLOSE_BEFORE_MIN)).isoformat(timespec="minutes")
+    keep = [x for x in s if x[7] is not None and x[8] is not None and _am2p(x[7]) + _am2p(x[8]) <= MAX_OVERROUND + 0.005
+            and (x[0] <= cut or rec.get("state") == "pre")]
+    if keep == s:
+        return False
+    rec["snaps"] = keep
+    for k in ("espn_open", "close", "grades"):
+        rec.pop(k, None)
+    if rec.get("state") != "pre":
+        _finish(rec)
+        r = rec.get("result") or {}
+        if rec.get("close") and r.get("hs") is not None:
+            rec["grades"] = grade({"ml": rec["close"]["ml"]}, r["hs"], r["as"])
+    elif keep:
+        rec["espn_open"] = dict(ml=[keep[0][7], keep[0][8]])
+    return True
 
 
 def _base(sport, et, a, b):
@@ -120,7 +158,7 @@ def update(store, sport, now):
             rec = dict(snaps=[], first_seen=(parse_t(ot) - timedelta(minutes=1)).isoformat(timespec="minutes") if fresh else stamp)
             n_new += 1
         rec.update(base)
-        if parse_t(rec["start"]) > now:
+        if parse_t(rec["start"]) - timedelta(minutes=CLOSE_BEFORE_MIN) > now:
             rec["state"], rec["detail"] = "pre", "Scheduled"
             r = _reading(a, b)
             if r is not None:
@@ -131,7 +169,7 @@ def update(store, sport, now):
                 if not rec.get("espn_open"):
                     rec["espn_open"] = dict(ml=[r[6], r[7]])
         else:
-            rec["state"], rec["detail"] = "in", "In progress"
+            rec["state"], rec["detail"] = ("in", "In progress") if parse_t(rec["start"]) <= now else ("pre", "Closed for Cukey")
             _finish(rec)
         store.put(sport, rec, month)
     since = int((now - timedelta(days=3)).timestamp())
@@ -165,9 +203,21 @@ def _candles(ticker, series, t0, t1, historical=False):
     return d.get("candlesticks") or []
 
 
+def _cv(o):
+    o = o or {}
+    v = o.get("close_dollars", o.get("close"))
+    return float(v) if v is not None else None
+
+
 def backfill(sport, store):
     series = SERIES[sport]
-    have = {g["id"] for g in store.all(sport)}
+    n_clean = 0
+    for g in store.all(sport):                      # tidy what's already stored (empty-book quotes, in-play closes)
+        if g.get("snaps") and clean(g):
+            store.put(sport, g)
+            n_clean += 1
+    store.flush()
+    have = {g["id"] for g in store.all(sport) if g.get("snaps")}     # matches still without prices get fetched again
     mk = list(_pages("/markets", series_ticker=series, status="settled"))
     n_hist = 0
     hist = []
@@ -202,19 +252,21 @@ def backfill(sport, store):
         if cs is None and a["ticker"] not in hist_t:
             cs = _candles(a["ticker"], series, t0, t1, True)
         snaps = []
+        cut = parse_t(base["start"]) - timedelta(minutes=CLOSE_BEFORE_MIN)
         for c in cs or []:
-            ask = (c.get("yes_ask") or {}).get("close_dollars")
-            bid = (c.get("yes_bid") or {}).get("close_dollars")
-            ha = p2am(ask)
-            hb = p2am(1 - float(bid)) if bid is not None else None    # the other player's YES ask = 1 - this bid
-            if ha is None or hb is None:
+            ask, bid = _cv(c.get("yes_ask")), _cv(c.get("yes_bid"))
+            if ask is None or bid is None:
                 continue
+            row = _row(ask, 1 - bid)                     # the other player's YES ask = 1 - this player's YES bid
             t = datetime.fromtimestamp(int(c["end_period_ts"]), timezone.utc).astimezone(ET)
-            if t > parse_t(base["start"]):
+            if row is None or t > cut:
                 continue
-            row = [None] * 6 + [ha, hb]
             if not snaps or snaps[-1][1:] != row:
                 snaps.append([t.isoformat(timespec="minutes")] + row)
+        old, om = store.get(sport, et, base["start"])
+        if old is not None:
+            store.month(sport, om).pop(et, None)
+            store.dirty.add((sport, om))
         rec = dict(base, snaps=snaps, backfilled=True, state="final", detail="Final", result=res,
                    first_seen=_iso(a.get("created_time")) if snaps else None)
         _finish(rec)
@@ -226,7 +278,7 @@ def backfill(sport, store):
             store.flush()
             print(f"{sport}: {added} matches backfilled", flush=True)
     store.flush()
-    return dict(settled_markets=len(mk), historical=n_hist, added=added)
+    return dict(settled_markets=len(mk), historical=n_hist, added=added, cleaned=n_clean)
 
 
 if __name__ == "__main__":
