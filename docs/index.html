@@ -220,7 +220,7 @@ details.day.dup{border-color:var(--green)}details.day.ddn{border-color:var(--red
 .mst{font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;border-radius:6px;padding:3px 8px}
 .mst.active{background:rgba(0,200,5,.15);color:var(--green)}.mst.trend{background:rgba(255,214,10,.14);color:var(--gold)}.mst.off{background:var(--card2);color:var(--muted)}.mst.early{background:rgba(110,168,254,.13);color:#6ea8fe}
 details.mdl{margin-bottom:3px;border-radius:10px}details.mdl>summary{height:27px;box-sizing:border-box;padding:0 11px;gap:7px}.mnm{color:var(--text);font-size:12px;font-weight:650;white-space:nowrap}.mstk{display:flex;flex-direction:column;align-items:stretch;gap:1px}.mstk .mst{text-align:center}details.mdl .mst{font-size:7.5px;padding:0 5px;line-height:11px;border-radius:3px;letter-spacing:.4px}details.mdl .t.mnm{font-size:11px;font-weight:650;color:var(--text);line-height:1}details.mdl .chev{font-size:14px;line-height:1;display:flex;align-items:center;justify-content:center;height:100%;width:10px}
-.mcf{font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
+.mlk{font-size:9.5px;color:var(--text);opacity:.85;white-space:nowrap;margin-right:2px}.mcf{font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
 details.mdl[open]{border-color:#3a3a3e}details.mdl .body{padding:0 10px 10px}
 .mpan{background:#0d0d0f;margin-bottom:10px}.mhd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}
 .mtt{font-size:15px;font-weight:700}.msb{color:var(--muted);font-size:12.5px;margin-top:3px}.mbig{font-size:26px;font-weight:800;line-height:1.1}
@@ -418,6 +418,25 @@ const MKN = {spread: 'Spreads', total: 'Totals', ml: 'Moneylines'};
 const OPENM = new Set();
 const cpLong = k => k === 'open' ? 'Opening line' : String(k)[0] === 'o' ? String(k).slice(1) + 'h after open' : k + 'h before';
 const cpShort = k => k === 'open' ? 'open' : String(k)[0] === 'o' ? 'open+' + String(k).slice(1) + 'h' : k + 'h';
+// the model's current lock time in plain words: "Sun 4:15 PM", "9:15 PM night before", "6h before start"
+const lockTxt = (sp, cp) => {
+  const o = (D.opens || {})[sp] || {}, cl = String(o.clock || '');
+  const fmt = (h, m) => { const ap = h >= 12 ? 'PM' : 'AM', hh = h % 12 || 12; return `${hh}:${String(m).padStart(2, '0')} ${ap}`; };
+  const at = add => {
+    if (!cl.includes(':')) return null;
+    let [h, m] = cl.split(':').map(Number), day = o.day;
+    h += add;
+    let roll = Math.floor(h / 24); h = ((h % 24) + 24) % 24;
+    const t = fmt(h, m);
+    if (o.mode === 'weekday') return `${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][((day + roll) % 7 + 7) % 7]} ${t}`;
+    const d = day - roll;
+    return d <= 0 ? `${t} day of` : d === 1 ? `${t} night before` : `${t}, ${d} days before`;
+  };
+  if (cp == null) cp = 6;
+  if (cp === 'open') return at(0) || 'at open';
+  if (String(cp)[0] === 'o') return at(Number(String(cp).slice(1))) || `${String(cp).slice(1)}h after open`;
+  return `${cp}h before start`;
+};
 const confCol = p => p == null ? 'var(--muted)' : p >= .6 ? 'var(--green)' : p >= .5 ? 'var(--muted)' : 'var(--red)';
 function modelState(sp, md) {
   const E = md.eval || {}, held = (D.hold || {})[sp];
@@ -438,7 +457,7 @@ function renderModel(m) {
     return `<details class="slot mdl" data-id="${id}" ${OPENM.has(id) ? 'open' : ''}>
       <summary><span class="t mnm">${lbl(r.sp)} ${MKN[r.mk]}</span>
         <span class="mstk"><span class="mst ${r.st[0]}">${r.st[1]}</span>${r.st[0] === 'trend' ? (['Learning','Quiet','Early'].includes(r.md.status) ? '<span class="mst early">Too early</span>' : '<span class="mst off">Inactive</span>') : ''}</span><span class="s"></span>
-        <span class="mcf" style="color:${confCol(p)}">${p == null ? '—' : Math.round(p * 100) + '%'}</span><span class="chev">›</span></summary>
+        <span class="mlk">${lockTxt(r.sp, r.E.sweet)}</span><span class="mcf" style="color:${confCol(p)}">${p == null ? '—' : Math.round(p * 100) + '%'}</span><span class="chev">›</span></summary>
       <div class="body"><div class="mbx" id="mb-${r.sp}-${r.mk}"></div></div></details>`;
   }).join('') + (rows.length ? '' : '<div class="panel"><div class="empty">No models yet.</div></div>');
   const fill = d => { const [sp, mk] = d.dataset.id.split('|'); const r = rows.find(x => x.sp === sp && x.mk === mk);
