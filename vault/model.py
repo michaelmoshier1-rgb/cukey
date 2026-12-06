@@ -21,8 +21,10 @@ from .store import SNAP_KEYS
 from .util import am_dec, am_prob, devig, ncdf, nppf, parse_t
 
 MARKETS = ("spread", "total", "ml")
-NUM_CP = [c for c in C.CHECKPOINTS if c != "open"]
-_CPF = [(f"h{c}", f"{c}h before tip", f"1 when the line is read {c} hours before tip (vs. at open).") for c in NUM_CP]
+NUM_CP = [c for c in C.CHECKPOINTS if isinstance(c, int)]
+OPEN_CP = [c for c in C.CHECKPOINTS if isinstance(c, str) and c != "open"]
+_CPF = [(f"h{c}", f"{c}h before tip", f"1 when the line is read {c} hours before tip (vs. at open).") for c in NUM_CP] + \
+       [(c, f"{c[1:]}h after open", f"1 when the line is read {c[1:]} hours after lines open (vs. at open).") for c in OPEN_CP]
 FEATURES = {
     "spread": [("bias", "Baseline drift", "How spreads drift on average with nothing else known."),
                ("gap", "Fair-line gap", "Cukey's fair spread minus the market's, weighted by how many games the ratings have seen. Positive weight = the market moves toward our number."),
@@ -69,6 +71,14 @@ def norm(mk, x):
     return x
 
 
+def opened_at(g):
+    """When this game's line went up, if Cukey saw it on the board before it had one."""
+    s = g.get("snaps") or []
+    if not s or not g.get("first_seen") or s[0][0] <= g["first_seen"]:
+        return None
+    return parse_t(s[0][0])
+
+
 def _line_at(g, cp):
     """{mk: line} as of a checkpoint, plus the time it was read. 'open' = ESPN's DraftKings opener."""
     if cp == "open":
@@ -78,6 +88,16 @@ def _line_at(g, cp):
             return {mk: cur_of(s, mk) for mk in MARKETS}, s[0]
         return {mk: norm(mk, o.get(mk)) for mk in MARKETS}, None
     tip = parse_t(g["start"])
+    if isinstance(cp, str):                         # oN: N hours after the line opened, only for openings Cukey watched
+        t0 = opened_at(g)
+        if t0 is None:
+            return None, None
+        cut_t = t0 + timedelta(hours=int(cp[1:]))
+        if cut_t >= tip:
+            return None, None
+        cut = cut_t.isoformat(timespec="minutes")
+        s = [x for x in g["snaps"] if x[0] <= cut][-1]
+        return {mk: cur_of(s, mk) for mk in MARKETS}, cut
     cut = (tip - timedelta(hours=cp)).isoformat(timespec="minutes")
     snaps = [s for s in g.get("snaps", []) if s[0] <= cut]
     if not snaps or parse_t(g["snaps"][0][0]) > tip - timedelta(hours=cp):
@@ -119,7 +139,7 @@ def features(g, sport, mk, cp, cur, rating, fm, avg_total, t_iso):
     maturity = min(r.get("games", 0), 20) / 20
     inj_then = news.inj_at(g, t_iso) if t_iso else (news.inj_first(g) or [0.0] * 4)
     inj_open = news.inj_first(g) or [0.0] * 4
-    cp_d = [1.0 if cp == c else 0.0 for c in NUM_CP]
+    cp_d = [1.0 if cp == c else 0.0 for c in NUM_CP + OPEN_CP]
     if mk == "spread":
         m_now, m_open = fair.margin(fm, sport, g, r, inj_then), fair.margin(fm, sport, g, r, inj_open)
         gap = ((-m_now) - L) * maturity if m_now is not None else 0.0
@@ -361,7 +381,7 @@ def predict_at(g, sport, mk, model, rating, cp, fm=None):
                 gap=round(x[1], 2))
 
 
-def predict_live(g, sport, mk, model, rating, now, fm=None):
+def predict_live(g, sport, mk, model, rating, now, fm=None, cp=None):
     """Prediction for an upcoming game at its current line, or None."""
     if not model or not model.get("weights") or not g.get("snaps"):
         return None
@@ -372,7 +392,8 @@ def predict_live(g, sport, mk, model, rating, now, fm=None):
     hours = (parse_t(g["start"]) - now).total_seconds() / 3600
     if hours <= 0:
         return None
-    cp = "open" if len(g["snaps"]) == 1 and g.get("first_seen") == s[0] else bucket(hours)
+    if cp is None:
+        cp = "open" if len(g["snaps"]) == 1 and g.get("first_seen") == s[0] else bucket(hours)
     x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), now.isoformat(timespec="minutes"))
     if x is None or len(x) != len(model["weights"]):
         return None
