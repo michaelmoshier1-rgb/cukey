@@ -47,18 +47,25 @@ def num(x):
 
 
 def am_prob(a):
-    if a is None or a == 0:
+    """American odds -> implied probability. Anything between -100 and +100 isn't a real price: None."""
+    try:
+        a = float(a)
+    except (TypeError, ValueError):
+        return None
+    if abs(a) < 100:
         return None
     return 100 / (a + 100) if a > 0 else -a / (-a + 100)
 
 
 def am_dec(a):
+    if a is None or abs(a) < 100:
+        return 2.0                      # not a real price: treat as even money
     return 1 + (a / 100 if a > 0 else 100 / -a)
 
 
 def devig(a, b):
     pa, pb = am_prob(a), am_prob(b)
-    if pa is None or pb is None:
+    if pa is None or pb is None or pa + pb <= 0:
         return None
     return pa / (pa + pb)
 
