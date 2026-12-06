@@ -43,7 +43,9 @@ EVAL_DAYS_SPORT = {"nfl": 120, "ncaaf": 130, "nba": 330, "ncaab": 280, "nhl": 33
 CARRYOVER = {"nfl": 0.67, "ncaaf": 0.5, "nba": 0.75, "ncaab": 0.5, "nhl": 0.65}
 
 # ---- model ----
-CHECKPOINTS = ["open", 72, 48, 36, 24, 18, 12, 9, 6, 3, 2, 1]   # when the model looks at a line: at open, then N hours before tip
+POST_OPEN = [1, 2, 3, 4, 6]   # hours after a market's lines open: candidate lock times between the open and the next day
+CHECKPOINTS = ["open"] + [f"o{h}" for h in POST_OPEN] + [72, 48, 36, 24, 18, 12, 9, 6, 3, 2, 1]
+# when the model looks at a line: at open, N hours after lines open (oN, only games Cukey watched open), then N hours before tip
 SWEET_MIN_CALLS = 30          # test calls a lock time needs before it can be picked
 MIN_TRAIN_GAMES = 150         # per sport/market before the model makes calls
 RIDGE = 8.0                   # shrinkage: higher = more cautious weights
