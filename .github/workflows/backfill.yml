@@ -27,10 +27,15 @@ jobs:
         env:
           TZ: America/New_York
           CFBD_KEY: ${{ secrets.CFBD_KEY }}
-        run: |
-          python -m vault.backfill ${{ github.event.inputs.sports }}
-          python -m vault.run --retrain
+        run: python -m vault.backfill ${{ github.event.inputs.sports }}
+      - name: Retrain on everything
+        if: always()
+        continue-on-error: true      # a training error must never cost the downloaded data
+        env:
+          TZ: America/New_York
+        run: python -m vault.run --retrain
       - name: Save
+        if: always()                 # save whatever was downloaded, even if a step above failed
         run: |
           git config user.name "cukey-bot"
           git config user.email "cukey-bot@users.noreply.github.com"
