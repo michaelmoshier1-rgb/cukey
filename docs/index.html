@@ -243,8 +243,8 @@ const REPO = 'michaelmoshier1-rgb/cukey';
 const SRC = ['data.json', `https://raw.githubusercontent.com/${REPO}/main/docs/data.json`];
 let D_ = null, D = null;            // D_ = data, D = alias used by the model/lines code
 const DAY_RESET_HOUR = 4;
-const SPORT_KEYS = ['nfl', 'ncaaf', 'nba', 'ncaab', 'nhl'];
-const SPORT_LABEL = {nfl: 'NFL', ncaaf: 'NCAAF', nba: 'NBA', ncaab: 'NCAAB', nhl: 'NHL'};
+const SPORT_KEYS = ['nfl', 'ncaaf', 'nba', 'ncaab', 'nhl', 'atp', 'wta'];
+const SPORT_LABEL = {nfl: 'NFL', ncaaf: 'NCAAF', nba: 'NBA', ncaab: 'NCAAB', nhl: 'NHL', atp: 'ATP', wta: 'WTA'};
 const OPEN = new Set(), OPENG = new Set();
 let OPENED = false;
 const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
