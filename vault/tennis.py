@@ -145,6 +145,8 @@ def build(games, sport, with_table=False, known_before=None):
             out = 1.0
             if x.get("pw") is not None and x["pw"] + x["pl"] > 0:
                 share = x["pw"] / (x["pw"] + x["pl"])
+            elif x.get("gw") is not None and x["gw"] + x["gl"] > 0:
+                share = 0.5 + (x["gw"] / (x["gw"] + x["gl"]) - 0.5) * GAMES_TO_POINTS
         else:
             g = x
             a, b = key(g["home"].get("name") or g["home"].get("short")), key(g["away"].get("name") or g["away"].get("short"))
