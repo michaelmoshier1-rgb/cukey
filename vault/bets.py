@@ -247,6 +247,71 @@ def realign(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=No
     return out
 
 
+def rebuild_week(bets, checked, games, sport, models, first_day, before, oinfo=None):
+    """One-time: the bets Cukey would have locked on games from `first_day` on, at lock times before it went live
+    (`before`), with no hindsight. Each decision uses only what was known at its lock time:
+      ratings / Elo / efficiency   rebuilt from results final by then (each day's games update the next day's ratings)
+      fair-line model              the weekly refit from games before the lock date
+      movement model               refit on games before the lock date
+      injury news                  the reports logged by then
+      line                         the one the model would have seen (DraftKings' opener for at-open markets)
+    Same rules as a live lock (threshold, expected CLV, guard, one team per spread/ML). Then graded like any bet."""
+    from . import fair as F, ratings as R
+    from .model import fit, rows_for
+    oinfo = oinfo or OP.DEFAULT[sport]
+    live = {} if sport in C.HOLD_SPORTS else {mk: md for mk, md in (models or {}).items() if ready(md)}
+    if not live:
+        return []
+    fa = F.asof(games, sport, R.build(games, sport))
+    rows = {mk: rows_for(games, sport, mk, R.build(games, sport), None, fa)[0] for mk in live}
+    r_cache, w_cache, made = {}, {}, []
+    for g in sorted(games, key=lambda g: g["start"]):
+        tip = parse_t(g["start"])
+        if g["start"][:10] < first_day or tip.date() > before.date() or (g.get("result") or {}).get("postponed"):
+            continue
+        cands = []
+        for mk, md in live.items():
+            k = f"{sport}|{g['id']}|{mk}"
+            if k in bets:
+                continue
+            cp = lock_cp(md)
+            sl = lock_time(g, cp, oinfo)
+            if sl >= before:
+                continue                            # Cukey was live by then: its real decision stands
+            si, sd = sl.isoformat(timespec="minutes"), sl.strftime("%Y-%m-%d")
+            if si not in r_cache:
+                r_cache[si] = R.build(games, sport, known_before=sl)
+            if (mk, sd) not in w_cache:
+                tr = [r for r in rows[mk] if r["date"] < sd]
+                w_cache[(mk, sd)] = [float(v) for v in fit(tr)] if len({r["g"]["id"] for r in tr}) >= C.MIN_TRAIN_GAMES else None
+            if not w_cache[(mk, sd)]:
+                continue
+            g_then = dict(g, inj=[x for x in (g.get("inj") or []) if x[0] <= si])
+            p = predict_at(g_then, sport, mk, dict(md, weights=w_cache[(mk, sd)]), r_cache[si].get(g["id"]), cp, fa(sd))
+            checked[k] = si
+            if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV or guard(sport, mk, md, p):
+                continue
+            cands.append((mk, md, cp, sl, p))
+        keep = []
+        for mk, md, cp, sl, p in sorted(cands, key=lambda c: (reliability(c[1]), c[4]["exp_clv"]), reverse=True):
+            o = PAIR.get(mk)
+            if o and (any(c[0] == o and c[4]["side"] == p["side"] for c in keep)
+                      or (bets.get(f"{sport}|{g['id']}|{o}") or {}).get("side") == p["side"]):
+                continue
+            keep.append((mk, md, cp, sl, p))
+        for mk, md, cp, sl, p in keep:
+            k = f"{sport}|{g['id']}|{mk}"
+            bets[k] = dict(key=k, sport=sport, gid=g["id"], mkt=mk, cp=cp, slot=sl.isoformat(timespec="minutes"), locked_at=sl.isoformat(timespec="minutes"),
+                           side=p["side"], line=p["line"], price=p["price"], cur=p["cur"], pred=p["pred"], edge=p["exp_clv"],
+                           start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
+                           away=g["away"]["abbr"], home=g["home"]["abbr"], away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"),
+                           tv=g.get("tv"), units=C.UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None,
+                           graded_at=None, rebuilt=f"{'DraftKings opener' if cp == 'open' else 'reading'} at its lock time, "
+                                                   f"with only what was known then (before Cukey went live)")
+            made.append(k)
+    return made
+
+
 def dedupe(bets, models):
     """Pending bets only: if a team has both a spread and a moneyline bet, keep the one from the more reliable model
     (then the bigger edge). Its look stays used up, so the dropped one never re-locks. Returns the keys dropped."""
