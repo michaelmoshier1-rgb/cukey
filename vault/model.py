@@ -19,7 +19,7 @@ import numpy as np
 
 from . import config as C, fair, news
 from .store import SNAP_KEYS
-from .util import am_dec, am_prob, devig, ncdf, nppf, parse_t
+from .util import am_dec, am_prob, devig, ml_probs, ncdf, nppf, parse_t
 
 MARKETS = ("spread", "total", "ml")
 NUM_CP = [c for c in C.CHECKPOINTS if isinstance(c, int)]
@@ -60,15 +60,21 @@ def cur_of(s, mk):
         return [s[1], s[2], s[3]] if s[1] is not None else None
     if mk == "total":
         return [s[4], s[5], s[6]] if s[4] is not None else None
-    return [None, s[7], s[8]] if len(s) > 8 and s[7] is not None and s[8] is not None else None
+    if len(s) > 8 and s[7] is not None and s[8] is not None:
+        return [None, s[7], s[8]] + ([s[9]] if len(s) > 9 and s[9] is not None else [])   # soccer adds the draw
+    return None
 
 
 def norm(mk, x):
-    """Closes / openers store moneylines as [home, away]: make them [None, home, away] like everything else."""
+    """Closes / openers store moneylines as [home, away] (soccer: [home, away, draw]): make them [None, home, away]
+    (soccer: [None, home, away, draw]) like everything else."""
     if not x:
         return None
     if mk == "ml":
-        return [None, x[0], x[1]] if len(x) == 2 else x
+        if len(x) == 2:
+            return [None, x[0], x[1]]
+        if len(x) == 3:                             # stored soccer moneyline [home, away, draw]
+            return [None, x[0], x[1], x[2]]
     return x
 
 
@@ -143,10 +149,19 @@ def lvl(mk, sport, cur, target):
 
 
 def _level(mk, cur):
-    if mk == "ml":
-        q = devig(cur[1], cur[2]) if cur else None
-        return q * 100 if q is not None else None
+    if mk == "ml":                              # strength: home win % in 2-way markets; 50 + half of (home % - away %) in 3-way
+        pr = ml_probs(cur)
+        return 50 + (pr[0] - pr[1]) * 50 if pr else None
     return cur[0] if cur else None
+
+
+def side_q(mk, cur, side):
+    """No-vig chance of `side` winning its bet at these prices (3-way aware for soccer moneylines)."""
+    if mk == "ml":
+        pr = ml_probs(cur)
+        return None if pr is None else (pr[0] if side == "home" else pr[1])
+    qa = devig(cur[1], cur[2])
+    return None if qa is None else (qa if side in ("home", "over") else 1 - qa)
 
 
 def features(g, sport, mk, cp, cur, rating, fm, avg_total, t_iso, target="price"):
@@ -234,10 +249,9 @@ def clv_of(mk, sport, side, cur, close):
     if not close or close[1] is None or close[2] is None or not cur or cur[1] is None or cur[2] is None:
         return None
     a_side = side in ("home", "over")
-    qa = devig(close[1], close[2])
-    if qa is None or am_prob(cur[1] if side in ("home", "over") else cur[2]) is None:
+    q_close = side_q(mk, close, side)
+    if q_close is None or am_prob(cur[1] if a_side else cur[2]) is None:
         return None
-    q_close = qa if a_side else 1 - qa
     be = am_prob(cur[1] if a_side else cur[2])
     if mk == "ml":
         return q_close - be
@@ -417,10 +431,9 @@ def predict_at(g, sport, mk, model, rating, cp, fm=None):
     pred = float(np.dot(model["weights"], x)) * _trust(model)
     side = side_of(mk, pred)
     a_side = side in ("home", "over")
-    qa = devig(cur[1], cur[2])
-    if qa is None or am_prob(cur[1] if a_side else cur[2]) is None:
+    q_now = side_q(mk, cur, side)
+    if q_now is None or am_prob(cur[1] if a_side else cur[2]) is None:
         return None
-    q_now = qa if a_side else 1 - qa
     be = am_prob(cur[1] if a_side else cur[2])
     if mk == "ml":
         exp = q_now + abs(pred) / 100 - be
@@ -452,10 +465,9 @@ def predict_live(g, sport, mk, model, rating, now, fm=None, cp=None):
     exp = None
     if cur[1] is not None and cur[2] is not None:
         a_side = side in ("home", "over")
-        qa = devig(cur[1], cur[2])
-        if qa is None or am_prob(cur[1] if a_side else cur[2]) is None:
+        q_now = side_q(mk, cur, side)
+        if q_now is None or am_prob(cur[1] if a_side else cur[2]) is None:
             return None
-        q_now = qa if a_side else 1 - qa
         be = am_prob(cur[1] if a_side else cur[2])
         if mk == "ml":
             exp = q_now + abs(pred) / 100 - be
