@@ -285,7 +285,8 @@ def backfill(sport, store):
     store.flush()
     vs = verify_starts(store, sport)
     pts = attach_points(store, sport)
-    return dict(settled_markets=len(mk), historical=n_hist, added=added, cleaned=n_clean, real_starts=vs, points=pts)
+    hist = build_history(store, sport)
+    return dict(settled_markets=len(mk), historical=n_hist, added=added, cleaned=n_clean, real_starts=vs, points=pts, history=hist)
 
 
 
@@ -461,8 +462,7 @@ def attach_points(store, sport):
     hist = [dict(d=r["d"], w=r["w"], l=r["l"], pw=r["pts"][_norm(r["w"])], pl=r["pts"][_norm(r["l"])],
                  surface=r["surface"] if r["surface"] in ("hard", "clay", "grass") else ("hard" if r["surface"] == "carpet" else None))
             for r in rows if r["w"] and r["l"]]
-    with open(os.path.join(C.DATA, f"tennis_history_{sport}.json"), "w") as f:      # warms the point ratings up
-        json.dump(sorted(hist, key=lambda h: h["d"]), f, separators=(",", ":"))
+    del hist                                         # the warm-up file is written by build_history
     ix = {}
     for r in rows:
         ix.setdefault(r["names"], []).append(r)
@@ -482,6 +482,61 @@ def attach_points(store, sport):
             n += 1
     store.flush()
     return dict(sackmann_rows=len(rows), points=n)
+
+
+# ---------- rating warm-up history from ESPN (results + set scores, no odds) ----------
+def espn_history(sport, d0, d1):
+    """Every finished ESPN match between d0 and d1: date, winner / loser full names, games won by each."""
+    out, d = {}, d0
+    while d <= d1:
+        try:
+            data = get(ESPN_TENNIS.format(tour=sport, d=d.strftime("%Y%m%d")))
+        except IOError:
+            data = {}
+        for ev in data.get("events") or []:
+            for gr in ev.get("groupings") or []:
+                for c in gr.get("competitions") or []:
+                    if ((c.get("status") or {}).get("type") or {}).get("state") != "post":
+                        continue
+                    cs = c.get("competitors") or []
+                    if len(cs) != 2:
+                        continue
+                    nm = [((x.get("athlete") or {}).get("displayName")) for x in cs]
+                    gw = [sum(float(l.get("value") or 0) for l in (x.get("linescores") or [])) for x in cs]
+                    win = [bool(x.get("winner")) for x in cs]
+                    t = c.get("startDate") or c.get("date")
+                    if not all(nm) or not t or sum(win) != 1:
+                        continue
+                    i = 0 if win[0] else 1
+                    out[c["id"]] = dict(d=parse_t(t).astimezone(ET).strftime("%Y-%m-%d"), w=nm[i], l=nm[1 - i],
+                                        gw=gw[i], gl=gw[1 - i], pw=None, pl=None, surface=None)
+        d += timedelta(days=1)
+    return list(out.values())
+
+
+def build_history(store, sport, years_back=3):
+    """Warm-up file for the ratings: ESPN results (games won) for the years before Kalshi's first match, plus
+    Sackmann's point stats where his files have them. Saved to data/tennis_history_<sport>.json."""
+    games = store.all(sport)
+    if not games:
+        return dict(history=0)
+    first = parse_t(min(g["start"] for g in games))
+    d0 = (first - timedelta(days=365 * years_back)).date()
+    rows = espn_history(sport, d0, first.date())
+    try:
+        sk = sackmann(sport, list(range(d0.year, first.year + 1)))
+    except Exception:
+        sk = []
+    pts = {(r["d"][:7], _norm(r["w"]), _norm(r["l"])): r for r in sk}
+    n_pts = 0
+    for r in rows:                                  # add Sackmann points where the same players met that month
+        k = (r["d"][:7], _norm(r["w"]), _norm(r["l"]))
+        if k in pts:
+            r["pw"], r["pl"] = pts[k]["pts"][_norm(r["w"])], pts[k]["pts"][_norm(r["l"])]
+            n_pts += 1
+    with open(os.path.join(C.DATA, f"tennis_history_{sport}.json"), "w") as f:
+        json.dump(sorted(rows, key=lambda h: h["d"]), f, separators=(",", ":"))
+    return dict(history=len(rows), with_points=n_pts, sackmann_rows=len(sk))
 
 if __name__ == "__main__":
     st = Store()
