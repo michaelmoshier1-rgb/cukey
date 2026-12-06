@@ -1,163 +1,203 @@
-"""Team ratings, rebuilt every run from stored games, walking forward in time so a game's own result never leaks in.
+"""Tennis player ratings, walked forward match by match (no match sees its own result).
 
-For every game it records what was knowable before tip:
-  pts      Elo-style offense/defense in points -> a points spread and total
-  eff      efficiency ratings, the KenPom idea built from ESPN box scores:
-             basketball  adjusted points per 100 possessions (offense & defense) and adjusted tempo
-             football    adjusted yards per play (offense & defense)
-             hockey      adjusted shots for/against
-  elo      classic win/loss Elo with a margin-of-victory multiplier (538-style), as a points-equivalent spread
-  form     how each team has run vs its own rating lately (last ~5 games, exponentially weighted)
-  rest     days since each team last played (back-to-backs flagged)
-  absent   for finished games: regulars who actually sat (from the box score) - what the fair-line model learns from
-Also returns the current table of every team's ratings for the page."""
-import math
+Two tracks per player, each overall and per surface (hard / clay / grass):
+  1. Point rating: the share of points a player wins against an average opponent. Updated from each match's
+     real points won (serve + return points, from Jeff Sackmann's match stats), or when a match has no stats,
+     from games won (set scores from ESPN), scaled down to point terms. A 7-6 7-6 win counts as nearly even;
+     a 6-1 6-1 win counts big. Much more informative than win/loss alone.
+  2. Elo on wins and losses (a stabilizer).
+Win %: the point ratings set each player's chance of winning a point on serve, and a standard point -> game ->
+set -> match model turns that into a match win % (best of 5 at ATP Grand Slams, else best of 3). Blended
+70/30 with the Elo win %. Players are matched by name, so Sackmann's pre-Kalshi history warms ratings up.
+pre[match] = {p, p_point, p_elo, dom (point-share edge), games (fewer matches of the two), surface, bo}."""
+import json, math, os, unicodedata
+from functools import lru_cache
 
-from . import config as C, news
+from . import config as C
 from .util import parse_t
 
-ELO_K = {"nfl": 20, "ncaaf": 22, "nba": 18, "ncaab": 22, "nhl": 8, "epl": 20}
-ELO_PTS = {"nfl": 25.0, "ncaaf": 22.0, "nba": 28.0, "ncaab": 26.0, "nhl": 140.0, "epl": 160.0}   # Elo points per point of spread
-FORM_A = 0.3
+BASE_SPW = {"atp": 0.64, "wta": 0.56}      # average share of serve points won on each tour
+GAMES_TO_POINTS = 0.36                       # games-won share edge -> points-won share edge (typical ratio)
+W_POINT = 0.7
+
+
+def key(name):
+    n = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    return " ".join("".join(ch if ch.isalpha() else " " for ch in n).split())
+
+
+def surface(start):
+    t = parse_t(start)
+    md = t.month * 100 + t.day
+    if 401 <= md <= 607:
+        return "clay"
+    if 608 <= md <= 715:
+        return "grass"
+    return "hard"
+
+
+def best_of(sport, start):
+    if sport != "atp":
+        return 3
+    t = parse_t(start)
+    md = t.month * 100 + t.day
+    return 5 if (112 <= md <= 201 or 524 <= md <= 608 or 629 <= md <= 713 or 824 <= md <= 908) else 3
+
+
+# ---------- point -> match probability ----------
+@lru_cache(maxsize=None)
+def _game(p):
+    q = 1 - p
+    deuce = p * p / (1 - 2 * p * q)
+    return p ** 4 * (1 + 4 * q + 10 * q * q) + 20 * p ** 3 * q ** 3 * deuce
+
+
+@lru_cache(maxsize=None)
+def _tiebreak(pa, pb):
+    """A wins a first-to-7 (win by 2) tiebreak; A serves point 1, then serve alternates every two points."""
+    memo = {}
+
+    def f(a, b):
+        if (a, b) in memo:
+            return memo[(a, b)]
+        if a >= 7 and a - b >= 2:
+            return 1.0
+        if b >= 7 and b - a >= 2:
+            return 0.0
+        if a == b and a >= 6:
+            w, l = pa * (1 - pb), (1 - pa) * pb
+            v = w / (w + l) if w + l else 0.5
+        else:
+            n = a + b
+            p = pa if n % 4 in (0, 3) else 1 - pb
+            v = p * f(a + 1, b) + (1 - p) * f(a, b + 1)
+        memo[(a, b)] = v
+        return v
+    return f(0, 0)
+
+
+@lru_cache(maxsize=None)
+def _set(pa, pb):
+    ga, gb = _game(pa), _game(pb)
+    memo = {}
+
+    def f(a, b, a_serves):
+        k = (a, b, a_serves)
+        if k in memo:
+            return memo[k]
+        if (a == 6 and b <= 4) or a == 7:
+            return 1.0
+        if (b == 6 and a <= 4) or b == 7:
+            return 0.0
+        if a == 6 and b == 6:
+            v = _tiebreak(pa, pb) if a_serves else 1 - _tiebreak(pb, pa)
+        else:
+            p = ga if a_serves else 1 - gb
+            v = p * f(a + 1, b, not a_serves) + (1 - p) * f(a, b + 1, not a_serves)
+        memo[k] = v
+        return v
+    return 0.5 * (f(0, 0, True) + f(0, 0, False))
+
+
+def match_prob(pa, pb, bo=3):
+    pa, pb = round(min(max(pa, 0.3), 0.9), 3), round(min(max(pb, 0.3), 0.9), 3)
+    s = _set(pa, pb)
+    if bo == 5:
+        return s ** 3 * (1 + 3 * (1 - s) + 6 * (1 - s) ** 2)
+    return s * s * (3 - 2 * s)
+
+
+# ---------- ratings ----------
+def history(sport):
+    """Sackmann matches stored by the backfill (data/tennis_history_<sport>.json), used to warm ratings up."""
+    try:
+        with open(os.path.join(C.DATA, f"tennis_history_{sport}.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def _k(n, lo):
+    return max(lo, 2.0 / (n + 4))
+
+
+def _ep(ra, rb):
+    return 1 / (1 + 10 ** ((rb - ra) / 400))
+
+
+def _lg(q):
+    q = max(min(q, 0.999), 0.001)
+    return math.log(q / (1 - q))
 
 
 def build(games, sport, with_table=False, known_before=None):
-    """known_before: a datetime. Results of games that hadn't finished by then (start + 4h) are ignored, so every
-    rating is what Cukey would have known at that moment (used to rebuild past lock decisions without hindsight)."""
-    if C.SPORTS[sport].get("tennis"):
-        from . import tennis
-        return tennis.build(games, sport, with_table, known_before)
-    cfg = C.SPORTS[sport]
-    k, hfa, cap = cfg["k"], cfg["hfa"], 2.5 * cfg["sd"]
-    O, Dd, N, ELO, FORM, LAST = {}, {}, {}, {}, {}, {}
-    EO, ED, TP = {}, {}, {}          # efficiency offense / defense (relative), tempo (relative)
-    mu = None
-    em, tm = None, None              # league average efficiency (per 100 / ypp / shots) and tempo
+    base = BASE_SPW.get(sport, 0.6)
+    R, RS, N, NS, E, NE, names = {}, {}, {}, {}, {}, {}, {}
     pre = {}
-    gs = sorted(games, key=lambda g: g["start"])
-    tv_all = news.team_values(gs, sport)
-    prev_t = None
-    for g in gs:
-        h, a = g["home"]["id"], g["away"]["id"]
-        st = parse_t(g["start"])
-        if prev_t is not None and (st - prev_t).days >= 100 and N:
-            keep = C.CARRYOVER[sport]               # offseason: every rating keeps only part of its distance from average
-            for D_ in (O, Dd, EO, ED, TP):
-                for t in D_:
-                    D_[t] *= keep
-            for t in ELO:
-                ELO[t] = 1500.0 + (ELO[t] - 1500.0) * keep
-            FORM.clear()
-            LAST.clear()
-            for t in N:
-                N[t] = min(N[t], 10)                # last year counts, but less than this year
-        prev_t = st
-        ha = 0.0 if g.get("neutral") else hfa
-        rec = dict(games=min(N.get(h, 0), N.get(a, 0)))
-        if mu is not None:
-            ph = mu + O.get(h, 0) - Dd.get(a, 0) + ha / 2
-            pa = mu + O.get(a, 0) - Dd.get(h, 0) - ha / 2
-            rec.update(line=round(-(ph - pa), 2), total=round(ph + pa, 2))
+    first = min((g["start"] for g in games), default="9999")
+    items = [("h", h["d"] + "T12:00-05:00", h) for h in history(sport) if h["d"] < first[:10]]
+    items += [("g", g["start"], g) for g in games]
+    items.sort(key=lambda x: x[1])
+    for kind, start, x in items:
+        share = None
+        if kind == "h":
+            a, b, sf = key(x["w"]), key(x["l"]), x.get("surface") or surface(start)
+            out = 1.0
+            if x.get("pw") is not None and x["pw"] + x["pl"] > 0:
+                share = x["pw"] / (x["pw"] + x["pl"])
+            elif x.get("gw") is not None and x["gw"] + x["gl"] > 0:
+                share = 0.5 + (x["gw"] / (x["gw"] + x["gl"]) - 0.5) * GAMES_TO_POINTS
         else:
-            ph = pa = None
-        if em is not None:
-            if sport in ("nba", "ncaab"):
-                poss = (tm + TP.get(h, 0) + TP.get(a, 0))
-                eh = em + EO.get(h, 0) - ED.get(a, 0)
-                ea = em + EO.get(a, 0) - ED.get(h, 0)
-                rec.update(eff_line=round(-((eh - ea) * poss / 100 + ha), 2), eff_total=round((eh + ea) * poss / 100, 2), tempo=round(poss, 1))
-            else:
-                eh = em + EO.get(h, 0) - ED.get(a, 0)
-                ea = em + EO.get(a, 0) - ED.get(h, 0)
-                rec.update(eff=round(eh - ea, 3), eff_sum=round(eh + ea, 3))
-        eh_ = ELO.get(h, 1500.0) + (0 if g.get("neutral") else hfa * ELO_PTS[sport])
-        rec["elo_line"] = round(-(eh_ - ELO.get(a, 1500.0)) / ELO_PTS[sport], 2)
-        rec["form"] = round(FORM.get(h, 0) - FORM.get(a, 0), 2)
-        rh = min(7, (st - LAST[h]).total_seconds() / 86400) if h in LAST else 7
-        ra = min(7, (st - LAST[a]).total_seconds() / 86400) if a in LAST else 7
-        rec.update(rest=round(rh - ra, 1), b2b_h=1.0 if rh < 1.6 else 0.0, b2b_a=1.0 if ra < 1.6 else 0.0)
-        r = g.get("result") or {}
-        if r.get("hs") is not None and g.get("box"):
-            ab = news.realized(sport, g, tv_all)
-            if ab.get("home") is not None and ab.get("away") is not None:
-                rec["absent"] = [ab["home"][0], ab["away"][0], ab["home"][1], ab["away"][1]]
-        pre[g["id"]] = rec
-        if known_before is not None and (st - known_before).total_seconds() > -4 * 3600:
-            LAST[h] = LAST[a] = st                  # on the schedule (rest days), but its result wasn't known yet
-            continue
-        if r.get("hs") is None:
-            continue
-        hs, as_ = r["hs"], r["as"]
-        LAST[h] = LAST[a] = st
-        if mu is None:
-            mu = (hs + as_) / 2
-        else:
-            # points ratings
-            eh = max(-cap, min(cap, hs - ph))
-            ea = max(-cap, min(cap, as_ - pa))
-            O[h] = O.get(h, 0) + k * eh; Dd[a] = Dd.get(a, 0) - k * eh
-            O[a] = O.get(a, 0) + k * ea; Dd[h] = Dd.get(h, 0) - k * ea
-            mu += 0.02 * ((hs + as_) / 2 - mu)
-            # form: margin vs the points model's expectation
-            res_h = (hs - as_) - (ph - pa)
-            FORM[h] = (1 - FORM_A) * FORM.get(h, 0) + FORM_A * res_h
-            FORM[a] = (1 - FORM_A) * FORM.get(a, 0) - FORM_A * res_h
-        N[h] = N.get(h, 0) + 1; N[a] = N.get(a, 0) + 1
-        # Elo with margin-of-victory multiplier
-        diff = eh_ - ELO.get(a, 1500.0)
-        exp = 1 / (1 + 10 ** (-diff / 400))
-        out = 1.0 if hs > as_ else 0.0 if as_ > hs else 0.5
-        mov = math.log(abs(hs - as_) + 1) * 2.2 / (abs(diff) * 0.001 + 2.2) if hs != as_ else 1.0
-        dlt = ELO_K[sport] * mov * (out - exp)
-        ELO[h] = ELO.get(h, 1500.0) + dlt
-        ELO[a] = ELO.get(a, 1500.0) - dlt
-        # efficiency ratings from the box score
-        bh, ba = (g.get("box") or {}).get(h) or {}, (g.get("box") or {}).get(a) or {}
-        if sport in ("nba", "ncaab") and bh.get("poss") and ba.get("poss"):
-            poss = (bh["poss"] + ba["poss"]) / 2
-            oh, oa = 100 * hs / poss, 100 * as_ / poss
-            if em is None:
-                em, tm = (oh + oa) / 2, poss
-            else:
-                kk = 0.08 if sport == "ncaab" else 0.06
-                ph_e = em + EO.get(h, 0) - ED.get(a, 0) + 100 * (ha / 2) / poss
-                pa_e = em + EO.get(a, 0) - ED.get(h, 0) - 100 * (ha / 2) / poss
-                x, y = max(-40, min(40, oh - ph_e)), max(-40, min(40, oa - pa_e))
-                EO[h] = EO.get(h, 0) + kk * x; ED[a] = ED.get(a, 0) - kk * x
-                EO[a] = EO.get(a, 0) + kk * y; ED[h] = ED.get(h, 0) - kk * y
-                pt = tm + TP.get(h, 0) + TP.get(a, 0)
-                z = max(-15, min(15, poss - pt))
-                TP[h] = TP.get(h, 0) + 0.05 * z; TP[a] = TP.get(a, 0) + 0.05 * z
-                em += 0.01 * ((oh + oa) / 2 - em); tm += 0.01 * (poss - tm)
-        else:
-            key = "ypp" if sport in ("nfl", "ncaaf") else "shots" if sport in ("nhl", "epl") else None
-            if key and bh.get(key) is not None and ba.get(key) is not None:
-                vh, va = bh[key], ba[key]
-                if em is None:
-                    em = (vh + va) / 2
-                else:
-                    kk = 0.12 if key == "ypp" else 0.06
-                    x = vh - (em + EO.get(h, 0) - ED.get(a, 0))
-                    y = va - (em + EO.get(a, 0) - ED.get(h, 0))
-                    EO[h] = EO.get(h, 0) + kk * x; ED[a] = ED.get(a, 0) - kk * x
-                    EO[a] = EO.get(a, 0) + kk * y; ED[h] = ED.get(h, 0) - kk * y
-                    em += 0.01 * ((vh + va) / 2 - em)
+            g = x
+            a, b = key(g["home"].get("name") or g["home"].get("short")), key(g["away"].get("name") or g["away"].get("short"))
+            names[a], names[b] = g["home"], g["away"]
+            sf = surface(start)
+        ra, rb = R.get(a, 0.0), R.get(b, 0.0)
+        sa, sb = RS.get((a, sf), ra), RS.get((b, sf), rb)
+        wa, wb = min(NS.get((a, sf), 0), 20) / 40, min(NS.get((b, sf), 0), 20) / 40
+        da, db = (1 - wa) * ra + wa * sa, (1 - wb) * rb + wb * sb
+        ea, eb = E.get(a, 1500.0), E.get(b, 1500.0)
+        if kind == "g":
+            dom = da - db
+            bo = best_of(sport, start)
+            p_pt = match_prob(base + dom, base - dom, bo)
+            p_el = _ep(ea, eb)
+            p = 1 / (1 + math.exp(-(W_POINT * _lg(p_pt) + (1 - W_POINT) * _lg(p_el))))
+            pre[g["id"]] = dict(p=round(p, 4), p_point=round(p_pt, 4), p_elo=round(p_el, 4), dom=round(dom, 4),
+                                games=min(N.get(a, 0), N.get(b, 0)), surface=sf, bo=bo)
+            r = g.get("result") or {}
+            if r.get("hs") is None:
+                continue
+            if known_before is not None and (parse_t(start) - known_before).total_seconds() > -4 * 3600:
+                continue                            # result not known yet at that moment
+            out = 1.0 if r["hs"] > r["as"] else 0.0
+            pw, gw = g.get("points_won"), g.get("games_won")
+            if pw and sum(pw) > 0:
+                share = pw[0] / (pw[0] + pw[1])
+            elif gw and sum(gw) > 0:
+                share = 0.5 + (gw[0] / (gw[0] + gw[1]) - 0.5) * GAMES_TO_POINTS
+        if share is not None:                       # point ratings move toward what the match showed
+            exp = 0.5 + (da - db)
+            R[a] = ra + _k(N.get(a, 0), 0.04) * (share - exp) * 0.5
+            R[b] = rb - _k(N.get(b, 0), 0.04) * (share - exp) * 0.5
+            exp_s = 0.5 + (sa - sb)
+            RS[(a, sf)] = sa + _k(NS.get((a, sf), 0), 0.06) * (share - exp_s) * 0.5
+            RS[(b, sf)] = sb - _k(NS.get((b, sf), 0), 0.06) * (share - exp_s) * 0.5
+        pe = _ep(ea, eb)
+        ke = lambda n: 250.0 / (n + 5) ** 0.4
+        E[a], E[b] = ea + ke(NE.get(a, 0)) * (out - pe), eb - ke(NE.get(b, 0)) * (out - pe)
+        for pl in (a, b):
+            N[pl] = N.get(pl, 0) + 1
+            NS[(pl, sf)] = NS.get((pl, sf), 0) + 1
+            NE[pl] = NE.get(pl, 0) + 1
     if not with_table:
         return pre
-    names = {}
-    for g in gs:
-        for s in ("home", "away"):
-            names[g[s]["id"]] = g[s]
     table = []
-    for tid, n in N.items():
-        t = names.get(tid) or {}
-        row = dict(id=tid, abbr=t.get("abbr"), name=t.get("short") or t.get("name"), logo=t.get("logo"), games=n,
-                   off=round(O.get(tid, 0), 2), deff=round(Dd.get(tid, 0), 2), net=round(O.get(tid, 0) + Dd.get(tid, 0), 2),
-                   elo=round(ELO.get(tid, 1500.0)), form=round(FORM.get(tid, 0), 2))
-        if em is not None and (tid in EO or tid in ED):
-            row.update(adj_o=round(em + EO.get(tid, 0), 2), adj_d=round(em - ED.get(tid, 0), 2), adj_em=round(EO.get(tid, 0) + ED.get(tid, 0), 2))
-            if sport in ("nba", "ncaab"):
-                row["tempo"] = round(tm + TP.get(tid, 0), 1)
-        table.append(row)
-    table.sort(key=lambda r: -(r.get("adj_em") if r.get("adj_em") is not None else r["net"]))
+    for pid in names:
+        t = names[pid]
+        table.append(dict(id=pid, abbr=t.get("abbr"), name=t.get("name") or t.get("short"), logo=None, games=N.get(pid, 0),
+                          elo=round(E.get(pid, 1500.0)), dom=round(R.get(pid, 0.0), 4),
+                          hard=round(RS.get((pid, "hard"), R.get(pid, 0.0)), 4), clay=round(RS.get((pid, "clay"), R.get(pid, 0.0)), 4),
+                          grass=round(RS.get((pid, "grass"), R.get(pid, 0.0)), 4)))
+    table.sort(key=lambda r: -r["dom"])
     return pre, table
