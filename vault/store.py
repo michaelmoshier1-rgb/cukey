@@ -72,6 +72,8 @@ def reading(odds):
     tt = (odds.get("total") or {}).get("cur") or [None, None, None]
     ml = (odds.get("ml") or {}).get("cur") or [None, None]
     row = [sp[0], sp[1], sp[2], tt[0], tt[1], tt[2], ml[0], ml[1]]
+    if len(ml) > 2 and ml[2] is not None:
+        row.append(ml[2])                           # soccer: the draw price
     return row if any(v is not None for v in row) else None
 
 
@@ -88,7 +90,7 @@ def as_lines(row):
     if r[3] is not None:
         out["total"] = [r[3], r[4], r[5]]
     if r[6] is not None and r[7] is not None:
-        out["ml"] = [r[6], r[7]]
+        out["ml"] = [r[6], r[7]] + ([r[8]] if len(r) > 8 and r[8] is not None else [])
     return out
 
 
@@ -123,5 +125,5 @@ def grade(lines, hs, as_):
     if "total" in lines:
         v = (hs + as_) - lines["total"][0]
         out["total"] = "over" if v > 0 else "under" if v < 0 else "push"
-    out["ml"] = "home" if hs > as_ else "away" if as_ > hs else "push"
+    out["ml"] = "home" if hs > as_ else "away" if as_ > hs else ("draw" if len(lines.get("ml") or []) > 2 else "push")
     return out
