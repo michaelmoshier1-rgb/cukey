@@ -60,6 +60,8 @@ POST_OPEN = [1, 2, 3, 4, 6]   # hours after a market's lines open: candidate loc
 CHECKPOINTS = ["open"] + [f"o{h}" for h in POST_OPEN] + [72, 48, 36, 24, 18, 12, 9, 6, 3, 2, 1]
 # when the model looks at a line: at open, N hours after lines open (oN, only games Cukey watched open), then N hours before tip
 SWEET_MIN_CALLS = 30          # test calls a lock time needs before it can be picked
+SMALL_SAMPLE_MIN = 75         # test bets a model needs to go active early (else 100) ...
+SMALL_SAMPLE_CONF = 0.95      # ... and only with 95%+ confidence its edge is real; it goes active as Medium
 MIN_TRAIN_GAMES = 150         # per sport/market before the model makes calls
 RIDGE = 8.0                   # shrinkage: higher = more cautious weights
 SIGNAL_MIN = {"spread": 0.5, "total": 0.5, "ml": 1.5}   # predicted move needed to act (points; moneyline in win-% points)
