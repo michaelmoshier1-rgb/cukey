@@ -59,7 +59,7 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
             rt = ratings[sp].get(g["id"]) or {}
             preds = {}
             for mk, md in (models.get(sp) or {}).items():
-                if md.get("status") != "Learning":
+                if isinstance(md, dict) and md.get("status") != "Learning":
                     p = predict_live(g, sp, mk, md, rt, now, fairs.get(sp)) if g.get("state") == "pre" else None
                     if p:
                         preds[mk] = dict(pred=p["pred"], side=p["side"], exp_clv=p["exp_clv"], cp=p["cp"])
