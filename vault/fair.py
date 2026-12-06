@@ -182,9 +182,25 @@ def total(fm, sport, g, r, inj=None):
     return r.get("total")
 
 
+def soccer_probs(m, t):
+    """Home / draw / away % from a predicted margin and total goals (independent Poisson scorelines)."""
+    lh, la = max(0.15, (t + m) / 2), max(0.15, (t - m) / 2)
+    ph = [math.exp(-lh) * lh ** k / math.factorial(k) for k in range(11)]
+    pa = [math.exp(-la) * la ** k / math.factorial(k) for k in range(11)]
+    w = sum(ph[i] * pa[j] for i in range(11) for j in range(11) if i > j)
+    d = sum(ph[i] * pa[i] for i in range(11))
+    return w, d, 1 - w - d
+
+
 def home_prob(fm, sport, g, r, inj=None):
     if C.SPORTS[sport].get("tennis"):
         return (r or {}).get("p")
+    if C.SPORTS[sport].get("soccer"):               # strength, 3-way: 0.5 + half of (home % - away %), like the market's
+        m, t = margin(fm, sport, g, r, inj), total(fm, sport, g, r, inj)
+        if m is None or t is None:
+            return None
+        w, d, l = soccer_probs(m, t)
+        return 0.5 + (w - l) / 2
     m = margin(fm, sport, g, r, inj)
     return None if m is None else ncdf(m / C.SPORTS[sport]["sd"])
 
