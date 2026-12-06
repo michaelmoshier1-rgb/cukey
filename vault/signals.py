@@ -18,7 +18,7 @@ def log_live(sig, games, sport, models, ratings, now, fm=None):
             if not isinstance(md, dict) or md.get("status") in ("Learning", None):
                 continue
             p = predict_live(g, sport, mk, md, ratings.get(g["id"]), now, fm)
-            if not p or abs(p["pred"]) < threshold(sport, mk) or p["exp_clv"] is None or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
+            if not p or abs(p["pred"]) < threshold(sport, mk, md.get("target", "line")) or p["exp_clv"] is None or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
                 continue
             key = f"{sport}|{g['id']}|{mk}|{p['cp']}"
             if key in sig:
