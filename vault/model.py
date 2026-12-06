@@ -95,12 +95,16 @@ def _open(g, mk):
                 break
     if not o:
         return None
-    return o[0] if mk != "ml" else devig(o[1], o[2]) * 100
+    if mk != "ml":
+        return o[0]
+    q = devig(o[1], o[2])
+    return q * 100 if q is not None else None
 
 
 def _level(mk, cur):
     if mk == "ml":
-        return devig(cur[1], cur[2]) * 100 if cur and cur[1] is not None and cur[2] is not None else None
+        q = devig(cur[1], cur[2]) if cur else None
+        return q * 100 if q is not None else None
     return cur[0] if cur else None
 
 
@@ -185,6 +189,8 @@ def clv_of(mk, sport, side, cur, close):
         return None
     a_side = side in ("home", "over")
     qa = devig(close[1], close[2])
+    if qa is None or am_prob(cur[1] if side in ("home", "over") else cur[2]) is None:
+        return None
     q_close = qa if a_side else 1 - qa
     be = am_prob(cur[1] if a_side else cur[2])
     if mk == "ml":
@@ -342,6 +348,8 @@ def predict_at(g, sport, mk, model, rating, cp, fm=None):
     side = side_of(mk, pred)
     a_side = side in ("home", "over")
     qa = devig(cur[1], cur[2])
+    if qa is None or am_prob(cur[1] if a_side else cur[2]) is None:
+        return None
     q_now = qa if a_side else 1 - qa
     be = am_prob(cur[1] if a_side else cur[2])
     if mk == "ml":
@@ -374,6 +382,8 @@ def predict_live(g, sport, mk, model, rating, now, fm=None):
     if cur[1] is not None and cur[2] is not None:
         a_side = side in ("home", "over")
         qa = devig(cur[1], cur[2])
+        if qa is None or am_prob(cur[1] if a_side else cur[2]) is None:
+            return None
         q_now = qa if a_side else 1 - qa
         be = am_prob(cur[1] if a_side else cur[2])
         if mk == "ml":
