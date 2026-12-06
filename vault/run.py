@@ -121,10 +121,13 @@ def main(argv=None):
                 traceback.print_exc()
         B.INTRA_RESET = now.strftime("%Y-%m-%d")
         state["week_rebuilt_v2"] = state["week_rebuilt_v1"] = state["today_rebuilt_v1"] = now.isoformat(timespec="minutes")
+    before_keys = set(bets)
     locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp], skips) for sp in C.ORDER)
     dropped = B.dedupe(bets, models)
     if dropped:
         log("same-team spread/ML pairs: dropped", dropped)
+    from . import notify
+    notify.bets_locked([b for k, b in bets.items() if k not in before_keys])     # phone push (if NTFY_TOPIC is set)
     B.update(bets, by_id, now)
     B.update(skips, by_id, now)                 # skipped bets are graded too: were the skips right?
     B.save_skips(skips)
