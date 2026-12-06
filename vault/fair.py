@@ -114,6 +114,8 @@ def _eval(rows, lam):
 
 def train(games, sport, ratings):
     out = {}
+    if C.SPORTS[sport].get("tennis"):
+        return out                                  # tennis: the surface Elo win % is the fair line
     for mk in ("spread", "total"):
         rows = _rows(games, sport, ratings, mk)
         res = dict(n=len(rows))
@@ -129,6 +131,8 @@ def asof(games, sport, ratings):
     """For honest testing: a fair-line model refit every Monday on only the games before it. Returns fm_at(date) ->
     the fair model as it stood on that date (None before there were enough games: the ratings alone are used)."""
     from datetime import date, timedelta
+    if C.SPORTS[sport].get("tennis"):
+        return lambda d: None
     rs, rt = _rows(games, sport, ratings, "spread"), _rows(games, sport, ratings, "total")
     if not rs:
         return lambda d: None
@@ -179,6 +183,8 @@ def total(fm, sport, g, r, inj=None):
 
 
 def home_prob(fm, sport, g, r, inj=None):
+    if C.SPORTS[sport].get("tennis"):
+        return (r or {}).get("p")
     m = margin(fm, sport, g, r, inj)
     return None if m is None else ncdf(m / C.SPORTS[sport]["sd"])
 
