@@ -18,8 +18,12 @@ SPORTS = {
     "nba":   dict(label="NBA",   path="basketball/nba",                     q={"limit": "200"},                 ahead=7, season="2026-10-20", sd=12.0, sd_tot=18.0, spread=True,  k=0.06, hfa=2.4),
     "ncaab": dict(label="NCAAB", path="basketball/mens-college-basketball", q={"groups": "50", "limit": "1000"}, ahead=7, chunk=2, season="2026-11-02", sd=10.5, sd_tot=15.0, spread=True,  k=0.06, hfa=3.0),
     "nhl":   dict(label="NHL",   path="hockey/nhl",                         q={"limit": "200"},                 ahead=7, season="2026-10-06", sd=2.3,  sd_tot=2.2,  spread=False, k=0.05, hfa=0.2),
+    # tennis: match winner only, priced from Kalshi (see kalshi.py), rated with surface Elo (see tennis.py)
+    "atp":   dict(label="ATP",   path=None, q={}, ahead=3, season=None, sd=1.0, sd_tot=1.0, spread=False, tennis=True),
+    "wta":   dict(label="WTA",   path=None, q={}, ahead=3, season=None, sd=1.0, sd_tot=1.0, spread=False, tennis=True),
 }
-ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl"]
+ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl", "atp", "wta"]
+TENNIS = {s for s, v in SPORTS.items() if v.get("tennis")}
 
 # last season, backfilled once so every model trains on a full year before it's tested on this one
 PREV_SEASON = {"nfl": ("2025-09-01", "2026-02-15"), "ncaaf": ("2025-08-20", "2026-01-25"), "nba": ("2025-10-15", "2026-06-30"),
@@ -38,7 +42,7 @@ OLDER_SEASONS = {"nfl": [("2023-09-01", "2024-02-15"), ("2024-09-01", "2025-02-1
                  "nhl": [("2023-10-05", "2024-06-30"), ("2024-10-01", "2025-06-30")]}
 CFBD_YEARS = [2023, 2024, 2025, 2026]
 # walk-forward test window (days with games): long enough to cover ~2+ seasons, so an edge has to hold up across years
-EVAL_DAYS_SPORT = {"nfl": 120, "ncaaf": 130, "nba": 330, "ncaab": 280, "nhl": 330}
+EVAL_DAYS_SPORT = {"nfl": 120, "ncaaf": 130, "nba": 330, "ncaab": 280, "nhl": 330, "atp": 300, "wta": 300}
 # share of each team's rating kept over the offseason (the rest regresses to average): rosters turn over
 CARRYOVER = {"nfl": 0.67, "ncaaf": 0.5, "nba": 0.75, "ncaab": 0.5, "nhl": 0.65}
 
