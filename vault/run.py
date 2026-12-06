@@ -29,8 +29,8 @@ def main(argv=None):
         log(sp, report[sp])
     store.flush()
 
-    if not state.get("asof_v1") or not state.get("retrain_after_backfill_v1"):   # one time: rebuild models on the full backfill
-        state["asof_v1"] = state["retrain_after_backfill_v1"] = now.isoformat(timespec="minutes")
+    if not state.get("asof_v1") or not state.get("retrain_after_backfill_v1") or not state.get("checkpoints_v2"):   # one time: rebuild models on the full backfill
+        state["asof_v1"] = state["retrain_after_backfill_v1"] = state["checkpoints_v2"] = now.isoformat(timespec="minutes")
         argv = list(argv or []) + ["--retrain"]
     if not state.get("signs_fixed_v1"):          # one time: repair spreads ESPN stored with a flipped sign, then retrain
         from .store import repair_signs
@@ -94,7 +94,13 @@ def main(argv=None):
     oinfo = {sp: OP.learn(allg[sp], sp) for sp in C.ORDER}
     bets, checked = B.load_all()
     skips = B.load_skips()
-    if not state.get("realigned_v2"):           # one time (v2 also covers games already under way): first-run bets -> real lock times
+    if not state.get("fresh_start_v1"):          # one time: the record starts clean, with live locks only from here on
+        log("fresh start: cleared", len(bets), "bets and", len(skips), "skips (this season's games still train the models)")
+        bets.clear()
+        skips.clear()
+        B.INTRA_RESET = now.strftime("%Y-%m-%d")
+        state["fresh_start_v1"] = now.isoformat(timespec="minutes")
+    if False and not state.get("realigned_v2"):   # retired: the record is live-only now           # one time (v2 also covers games already under way): first-run bets -> real lock times
         for sp in C.ORDER:
             r = B.realign(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp])
             if any(r.values()):
