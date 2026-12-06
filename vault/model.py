@@ -10,7 +10,8 @@ and learns, from games that have closed, how much of the move to the close was p
 Three markets: spreads, totals and moneylines (moneylines in win-probability points, no vig).
 A ridge regression refit once a day on everything recorded so far, so the weights change as data piles up.
 Accuracy is measured walk-forward: each test day is predicted by a model trained only on earlier days.
-A call = the side to take NOW so the close is likely to be worse for everyone after you (positive CLV after vig)."""
+A call = the side to take NOW so the close is likely to be worse for everyone after you (positive CLV after vig).
+Spreads and totals are measured with the price folded in (eff_level): 6.5 at -110 moving to 6.5 at -135 is a move."""
 import math
 from datetime import timedelta
 
@@ -106,7 +107,8 @@ def _line_at(g, cp):
     return {mk: cur_of(s, mk) for mk in MARKETS}, cut
 
 
-def _open(g, mk):
+def _open(g, mk, sport, target="price"):
+    """The opener, as the model measures it (price-adjusted or the number alone)."""
     o = norm(mk, (g.get("espn_open") or {}).get(mk))
     if not o:
         for s in g.get("snaps", []):
@@ -115,10 +117,7 @@ def _open(g, mk):
                 break
     if not o:
         return None
-    if mk != "ml":
-        return o[0]
-    q = devig(o[1], o[2])
-    return q * 100 if q is not None else None
+    return lvl(mk, sport, o, target)
 
 
 def eff_level(mk, sport, cur):
@@ -127,13 +126,20 @@ def eff_level(mk, sport, cur):
     home line). Moneylines are already no-vig win %. So a move from -110 to -130 on the same number counts as a move."""
     if mk == "ml":
         return _level(mk, cur)
-    if not cur or cur[0] is None or cur[1] is None or cur[2] is None:
+    if not cur or cur[0] is None:
         return None
+    if cur[1] is None or cur[2] is None:
+        return cur[0]
     q = devig(cur[1], cur[2])
     if q is None or not 0 < q < 1:
         return cur[0]
     sd = C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"]
     return cur[0] + sd * nppf(q) if mk == "total" else cur[0] - sd * nppf(q)
+
+
+def lvl(mk, sport, cur, target):
+    """How a market's model measures the line: 'price' = number with the price folded in, 'line' = the number alone."""
+    return eff_level(mk, sport, cur) if target == "price" else _level(mk, cur)
 
 
 def _level(mk, cur):
@@ -143,13 +149,14 @@ def _level(mk, cur):
     return cur[0] if cur else None
 
 
-def features(g, sport, mk, cp, cur, rating, fm, avg_total, t_iso):
+def features(g, sport, mk, cp, cur, rating, fm, avg_total, t_iso, target="price"):
     """Feature vector for one game/market/checkpoint, given the market then and the time it was read."""
-    L = _level(mk, cur)
-    if L is None:
+    L = _level(mk, cur)                         # the number itself (line size, favorite)
+    E = lvl(mk, sport, cur, target)             # the level the model predicts moves of (price folded in, or not)
+    if L is None or E is None:
         return None
-    op = _open(g, mk)
-    move = (L - op) if op is not None else 0.0
+    op = _open(g, mk, sport, target)
+    move = (E - op) if op is not None else 0.0
     r = rating or {}
     maturity = min(r.get("games", 0), 20) / 20
     inj_then = news.inj_at(g, t_iso) if t_iso else (news.inj_first(g) or [0.0] * 4)
@@ -157,13 +164,13 @@ def features(g, sport, mk, cp, cur, rating, fm, avg_total, t_iso):
     cp_d = [1.0 if cp == c else 0.0 for c in NUM_CP + OPEN_CP]
     if mk == "spread":
         m_now, m_open = fair.margin(fm, sport, g, r, inj_then), fair.margin(fm, sport, g, r, inj_open)
-        gap = ((-m_now) - L) * maturity if m_now is not None else 0.0
+        gap = ((-m_now) - E) * maturity if m_now is not None else 0.0
         nw = (m_open - m_now) if m_now is not None and m_open is not None else 0.0    # + = home line should rise
         q = devig(cur[1], cur[2]) if cur[1] is not None and cur[2] is not None else None
         return [1.0, gap, nw, move, ((q - 0.5) * 10) if q is not None else 0.0, abs(L) / 10, 1.0 if L < 0 else 0.0] + cp_d
     if mk == "total":
         t_now, t_open = fair.total(fm, sport, g, r, inj_then), fair.total(fm, sport, g, r, inj_open)
-        gap = (t_now - L) * maturity if t_now is not None else 0.0
+        gap = (t_now - E) * maturity if t_now is not None else 0.0
         nw = (t_now - t_open) if t_now is not None and t_open is not None else 0.0
         q = devig(cur[1], cur[2]) if cur[1] is not None and cur[2] is not None else None
         return [1.0, gap, nw, move, ((q - 0.5) * 10) if q is not None else 0.0, ((L - avg_total) / 10) if avg_total else 0.0] + cp_d
@@ -173,14 +180,14 @@ def features(g, sport, mk, cp, cur, rating, fm, avg_total, t_iso):
     return [1.0, gap, nw, move, abs(L - 50) / 10] + cp_d
 
 
-def rows_for(games, sport, mk, ratings, fm, fm_at=None):
+def rows_for(games, sport, mk, ratings, fm, fm_at=None, target="price"):
     """Training rows from closed games: (date, x, y = close minus then, game, cp, market then)."""
     totals = [g["close"]["total"][0] for g in games if (g.get("close") or {}).get("total")]
     avg_total = sum(totals) / len(totals) if totals else None
     out = []
     for g in games:
         cl = norm(mk, (g.get("close") or {}).get(mk))
-        yc = _level(mk, cl)
+        yc = lvl(mk, sport, cl, target)
         if yc is None:
             continue
         for cp in C.CHECKPOINTS:
@@ -193,11 +200,14 @@ def rows_for(games, sport, mk, ratings, fm, fm_at=None):
                 la, t_iso = _line_at(g, cp)
             if not la or not la.get(mk):
                 continue
-            x = features(g, sport, mk, cp, la[mk], ratings.get(g["id"]), fm_at(g["start"][:10]) if fm_at else fm, avg_total, t_iso)
+            x = features(g, sport, mk, cp, la[mk], ratings.get(g["id"]), fm_at(g["start"][:10]) if fm_at else fm, avg_total, t_iso, target)
             if x is None:
                 continue
-            out.append(dict(date=g["start"][:10], x=x, y=yc - _level(mk, la[mk]), g=g, cp=cp, cur=la[mk],
-                            mat=min((ratings.get(g["id"]) or {}).get("games", 0), 20) / 20))
+            e0, e1 = eff_level(mk, sport, la[mk]), eff_level(mk, sport, cl)
+            out.append(dict(date=g["start"][:10], x=x, y=yc - lvl(mk, sport, la[mk], target), g=g, cp=cp, cur=la[mk],
+                            mat=min((ratings.get(g["id"]) or {}).get("games", 0), 20) / 20,
+                            ax=(x[1] + (lvl(mk, sport, la[mk], target) - e0) * min((ratings.get(g["id"]) or {}).get("games", 0), 20) / 20) if e0 is not None else None,
+                            ay=(e1 - e0) if e0 is not None and e1 is not None else None))
     return out, avg_total
 
 
@@ -248,13 +258,13 @@ def clv_ev(clv, price):
     return q * (am_dec(price) - 1) - (1 - q)
 
 
-def threshold(sport, mk):
+def threshold(sport, mk, target="line"):
     if sport == "nhl" and mk == "total":
-        return C.SIGNAL_MIN_NHL_TOTAL
+        return C.SIGNAL_MIN_NHL_TOTAL_PRICE if target == "price" else C.SIGNAL_MIN_NHL_TOTAL
     return C.SIGNAL_MIN[mk]
 
 
-def evaluate(rows, sport, mk):
+def evaluate(rows, sport, mk, target="line"):
     """Walk-forward test over the last EVAL_DAYS days that have rows."""
     days = sorted({r["date"] for r in rows})
     test_days = days[-C.EVAL_DAYS_SPORT.get(sport, C.EVAL_DAYS):]
@@ -268,7 +278,7 @@ def evaluate(rows, sport, mk):
             preds.append((r, float(np.dot(w, r["x"]))))
     if not preds:
         return None
-    tau = threshold(sport, mk)
+    tau = threshold(sport, mk, target)
     sxy, sxx = sum(p * r["y"] for r, p in preds), sum(p * p for r, p in preds)
     trust = max(0.0, min(1.25, sxy / sxx)) if sxx > 0 and len(preds) >= 50 else None
     err_m = [abs(r["y"] - p) for r, p in preds]
@@ -301,13 +311,12 @@ def evaluate(rows, sport, mk):
         e[5] += p * r["y"]; e[6] += p * p
         # agreement in price-adjusted points: where the market (number + price) went vs. where Cukey's number was
         mat = r.get("mat") or 0
-        e0, e1 = eff_level(mk, sport, r["cur"]), eff_level(mk, sport, norm(mk, r["g"]["close"][mk]))
-        if not mat or e0 is None or e1 is None:
+        if not mat:
             continue
-        g = r["x"][1] / mat - (e0 - _level(mk, r["cur"]))    # Cukey's number minus the price-adjusted market
-        y = e1 - e0
-        if abs(y) < 1e-9:
-            y = 0.0
+        if r.get("ay") is None or r.get("ax") is None:
+            continue
+        g = r["ax"] / mat                       # Cukey's number minus the price-adjusted market
+        y = r["ay"] if abs(r["ay"]) > 1e-9 else 0.0
         if g:
             e[0] += y * g; e[1] += g * g; e[2] += 1
             if y:
@@ -366,16 +375,24 @@ def train_sport(games, sport, ratings, fm=None, fm_at=None):
     for mk in MARKETS:
         if mk == "spread" and not C.SPORTS[sport]["spread"]:
             continue
-        rows, avg_total = rows_for(games, sport, mk, ratings, fm, fm_at)
-        n_games = len({r["g"]["id"] for r in rows})
-        res = dict(n_games=n_games, n_rows=len(rows), avg_total=avg_total,
-                   by_source=dict(intraday=sum(1 for r in rows if r["cp"] != "open"), open=sum(1 for r in rows if r["cp"] == "open")))
-        if n_games >= C.MIN_TRAIN_GAMES:
-            w = fit(rows)
-            res["weights"] = [round(float(v), 4) for v in w]
-            res["eval"] = evaluate(rows, sport, mk)
-        res["status"] = status(res.get("eval"), n_games)
-        out[mk] = res
+        # spreads/totals: try predicting moves of the number alone and of the number with its price folded in;
+        # each market keeps whichever its own walk-forward test trusts more (then the one that found more bets)
+        best = None
+        for target in (("line", "price") if mk != "ml" else ("line",)):
+            rows, avg_total = rows_for(games, sport, mk, ratings, fm, fm_at, target)
+            n_games = len({r["g"]["id"] for r in rows})
+            res = dict(n_games=n_games, n_rows=len(rows), avg_total=avg_total, target=target,
+                       by_source=dict(intraday=sum(1 for r in rows if r["cp"] != "open"), open=sum(1 for r in rows if r["cp"] == "open")))
+            if n_games >= C.MIN_TRAIN_GAMES:
+                w = fit(rows)
+                res["weights"] = [round(float(v), 4) for v in w]
+                res["eval"] = evaluate(rows, sport, mk, target)
+            res["status"] = status(res.get("eval"), n_games)
+            ev = res.get("eval") or {}
+            score = (round(min(ev.get("p") or 0.0, 0.99), 2), (ev.get("clv") or 0.0) * (ev.get("clv_n") or 0))   # confidence, then edge x volume
+            if best is None or score > best[0]:
+                best = (score, res)
+        out[mk] = best[1]
     return out
 
 
@@ -392,7 +409,7 @@ def predict_at(g, sport, mk, model, rating, cp, fm=None):
     cur = norm(mk, (la or {}).get(mk))
     if not cur or cur[1] is None or cur[2] is None:
         return None
-    x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), t_iso)
+    x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), t_iso, model.get("target", "line"))
     if x is None or len(x) != len(model["weights"]):
         return None
     pred = float(np.dot(model["weights"], x)) * _trust(model)
@@ -425,7 +442,7 @@ def predict_live(g, sport, mk, model, rating, now, fm=None, cp=None):
         return None
     if cp is None:
         cp = "open" if len(g["snaps"]) == 1 and g.get("first_seen") == s[0] else bucket(hours)
-    x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), now.isoformat(timespec="minutes"))
+    x = features(g, sport, mk, cp, cur, rating, fm, model.get("avg_total"), now.isoformat(timespec="minutes"), model.get("target", "line"))
     if x is None or len(x) != len(model["weights"]):
         return None
     pred = float(np.dot(model["weights"], x)) * _trust(model)   # scaled by how much of its predicted moves really happen
