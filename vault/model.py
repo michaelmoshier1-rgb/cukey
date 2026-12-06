@@ -73,7 +73,7 @@ def norm(mk, x):
     if mk == "ml":
         if len(x) == 2:
             return [None, x[0], x[1]]
-        if len(x) == 3:                             # stored soccer moneyline [home, away, draw]
+        if len(x) == 3 and x[0] is not None:        # stored soccer moneyline [home, away, draw] (normalized ones start with None)
             return [None, x[0], x[1], x[2]]
     return x
 
