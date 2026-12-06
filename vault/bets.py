@@ -56,21 +56,15 @@ SKIPS = os.path.join(C.DATA, "skips.json")
 
 def guard(sport, mk, md, p):
     """Loose "too good to be true" check. Returns a reason to skip, or None to bet. Only catches outliers:
-    edges past a hard ceiling, or a gap to the market past this market's measured cap (or a wide default until measured)."""
+    edges past a hard ceiling (bad data), or a gap to the market past this market's measured cap. A market's cap is only
+    set once its own walk-forward test shows its biggest gaps losing CLV; until then nothing but the ceiling applies."""
     e = p.get("exp_clv") or 0
     if e > C.HARD_MAX_EXP_CLV:
         return f"edge +{e * 100:.1f}% is past the +{C.HARD_MAX_EXP_CLV * 100:.0f}% ceiling: likely bad data or news we can't see"
     cap = (((md or {}).get("eval") or {}).get("cap")) or {}
     gap = abs(p.get("gap") or 0)
-    if cap.get("measured"):
-        if cap.get("gap") is not None and gap > cap["gap"]:
-            return f"{gap:g} off the market, past this market's measured cap of {cap['gap']:g} (its biggest gaps lose CLV)"
-        return None
-    if e > C.DEFAULT_MAX_EXP_CLV:
-        return f"edge +{e * 100:.1f}% is past the +{C.DEFAULT_MAX_EXP_CLV * 100:.0f}% starting cap (this market's own cap isn't measured yet)"
-    lim = C.DEFAULT_GAP_ML if mk == "ml" else C.DEFAULT_GAP_SD * (C.SPORTS[sport]["sd"] if mk == "spread" else C.SPORTS[sport]["sd_tot"])
-    if gap > lim:
-        return f"{gap:g} off the market, past the starting cap of {lim:.1f} (this market's own cap isn't measured yet)"
+    if cap.get("measured") and cap.get("gap") is not None and gap > cap["gap"]:
+        return f"{gap:g} off the market, past this market's measured cap of {cap['gap']:g} (its biggest gaps lose CLV)"
     return None
 
 
