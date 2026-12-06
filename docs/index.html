@@ -219,8 +219,8 @@ details.day.dup{border-color:var(--green)}details.day.ddn{border-color:var(--red
 .blt td.bet .bt{display:block;white-space:nowrap;overflow:hidden;text-overflow:clip}
 .mst{font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;border-radius:6px;padding:3px 8px}
 .mst.active{background:rgba(0,200,5,.15);color:var(--green)}.mst.trend{background:rgba(255,214,10,.14);color:var(--gold)}.mst.off{background:var(--card2);color:var(--muted)}.mst.early{background:rgba(110,168,254,.13);color:#6ea8fe}
-details.mdl>summary{height:64px;box-sizing:border-box}.mnm{color:var(--text);font-size:15px;white-space:nowrap}.mstk{display:flex;flex-direction:column;align-items:stretch;gap:3px}.mstk .mst{text-align:center}
-.mcf{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}
+details.mdl{margin-bottom:3px;border-radius:10px}details.mdl>summary{height:27px;box-sizing:border-box;padding:0 11px;gap:7px}.mnm{color:var(--text);font-size:12px;font-weight:650;white-space:nowrap}.mstk{display:flex;flex-direction:column;align-items:stretch;gap:1px}.mstk .mst{text-align:center}details.mdl .mst{font-size:7.5px;padding:0 5px;line-height:11px;border-radius:3px;letter-spacing:.4px}details.mdl>summary .chev,details.mdl>summary svg{width:12px;height:12px}
+.mcf{font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}
 details.mdl[open]{border-color:#3a3a3e}details.mdl .body{padding:0 10px 10px}
 .mpan{background:#0d0d0f;margin-bottom:10px}.mhd{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}
 .mtt{font-size:15px;font-weight:700}.msb{color:var(--muted);font-size:12.5px;margin-top:3px}.mbig{font-size:26px;font-weight:800;line-height:1.1}
@@ -243,8 +243,8 @@ const REPO = 'michaelmoshier1-rgb/cukey';
 const SRC = ['data.json', `https://raw.githubusercontent.com/${REPO}/main/docs/data.json`];
 let D_ = null, D = null;            // D_ = data, D = alias used by the model/lines code
 const DAY_RESET_HOUR = 4;
-const SPORT_KEYS = ['nfl', 'ncaaf', 'nba', 'ncaab', 'nhl', 'atp', 'wta'];
-const SPORT_LABEL = {nfl: 'NFL', ncaaf: 'NCAAF', nba: 'NBA', ncaab: 'NCAAB', nhl: 'NHL', atp: 'ATP', wta: 'WTA'};
+const SPORT_KEYS = ['nfl', 'ncaaf', 'nba', 'ncaab', 'nhl', 'epl', 'atp', 'wta'];
+const SPORT_LABEL = {nfl: 'NFL', ncaaf: 'NCAAF', nba: 'NBA', ncaab: 'NCAAB', nhl: 'NHL', epl: 'EPL', atp: 'ATP', wta: 'WTA'};
 const OPEN = new Set(), OPENG = new Set();
 let OPENED = false;
 const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
