@@ -99,7 +99,10 @@ def odds_full(lst):
         if which == "close" and (h is None or a is None):
             h = h if h is not None else num(dget(o, "homeTeamOdds", "moneyLine"))
             a = a if a is not None else num(dget(o, "awayTeamOdds", "moneyLine"))
-        return [h, a] if h and a else None
+        if not (h and a):
+            return None
+        d = num(dget(o, "drawOdds", "moneyLine")) if which == "close" else num(dget(o, "moneyline", "draw", "open", "odds"))
+        return [h, a, d] if d else [h, a]          # soccer: 3-way with the draw
     mo, mc = ml("open"), ml("close")
     if mo or mc:
         out["ml"] = dict(open=mo or mc, cur=mc or mo)
@@ -257,6 +260,10 @@ def parse_box(sport, sm):
             sh = _f(st.get("shotsTotal") if st.get("shotsTotal") is not None else st.get("shots"))
             if sh is not None:
                 d["shots"] = sh
+        elif sport == "epl":                        # shots on target: the soccer efficiency stat
+            sh = _f(st.get("shotsOnTarget") if st.get("shotsOnTarget") is not None else st.get("totalShots"))
+            if sh is not None:
+                d["shots"] = sh
         out[tid] = d
     for blk in dget(sm, "boxscore", "players") or []:
         tid = str(dget(blk, "team", "id") or "")
@@ -392,7 +399,7 @@ def core_odds(sport, eid):
     books = [p for p in (data.get("items") or []) if not any(s in str(dget(p, "provider", "name") or "").lower() for s in _SKIP_BOOKS)]
     if not books:
         return None
-    rows = {k: [] for k in ("so", "sc", "spo_h", "spo_a", "spc_h", "spc_a", "to", "tc", "tpo_o", "tpo_u", "tpc_o", "tpc_u", "mo_h", "mo_a", "mc_h", "mc_a")}
+    rows = {k: [] for k in ("so", "sc", "spo_h", "spo_a", "spc_h", "spc_a", "to", "tc", "tpo_o", "tpo_u", "tpc_o", "tpc_u", "mo_h", "mo_a", "mc_h", "mc_a", "md")}
     for p in books:
         H, A = p.get("homeTeamOdds") or {}, p.get("awayTeamOdds") or {}
         rows["so"].append(_cv(dget(H, "open", "pointSpread")))
@@ -408,6 +415,7 @@ def core_odds(sport, eid):
         rows["mo_h"].append(_cv(dget(H, "open", "moneyLine"), True)); rows["mo_a"].append(_cv(dget(A, "open", "moneyLine"), True))
         rows["mc_h"].append(_cv(dget(H, "close", "moneyLine"), True) or num(H.get("moneyLine")))
         rows["mc_a"].append(_cv(dget(A, "close", "moneyLine"), True) or num(A.get("moneyLine")))
+        rows["md"].append(num(dget(p, "drawOdds", "moneyLine")))
     md = {k: _median(v) for k, v in rows.items()}
     half = lambda x: None if x is None else round(x * 2) / 2
     pr = lambda x: -110.0 if x is None or abs(x) < 100 else float(round(x))
@@ -423,6 +431,8 @@ def core_odds(sport, eid):
         tc = [half(md["tc"] if md["tc"] is not None else md["to"]), pr(md["tpc_o"]), pr(md["tpc_u"])]
         to = [half(md["to"]), pr(md["tpo_o"]), pr(md["tpo_u"])] if md["to"] is not None else tc
         out["total"] = dict(open=to, cur=tc)
+    if (mlo or mlc) and ok(md["md"]):            # soccer: add the draw (one price; ESPN keeps no draw opener)
+        mlo, mlc = (mlo + [float(round(md["md"]))]) if mlo else None, (mlc + [float(round(md["md"]))]) if mlc else None
     if mlo or mlc:
         out["ml"] = dict(open=mlo or mlc, cur=mlc or mlo)
     return out if len(out) > 1 else None
