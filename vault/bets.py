@@ -88,11 +88,11 @@ def steam(g, sport, mk, now):
     if not a or not b:
         return False
     if mk == "ml":
-        from .util import devig
-        qa_, qb_ = devig(a[1], a[2]), devig(b[1], b[2])
+        from .model import _level
+        qa_, qb_ = _level("ml", a), _level("ml", b)
         if qa_ is None or qb_ is None:
             return False
-        mv = abs(qb_ - qa_) * 100
+        mv = abs(qb_ - qa_)
     else:
         mv = abs((b[0] or 0) - (a[0] or 0))
     lim = C.STEAM_MOVE_NHL_TOTAL if (sport == "nhl" and mk == "total") else C.STEAM_MOVE[mk]
@@ -366,6 +366,8 @@ def update(bets, games_by_id, now):
             if b["mkt"] == "ml":
                 v = hs - as_
                 win = (v > 0) if b["side"] == "home" else (v < 0)
+                if v == 0 and C.SPORTS[b["sport"]].get("soccer"):
+                    v = -1                          # 3-way moneyline: a draw loses both team bets
             else:
                 v = (hs - as_) + b["line"] if b["mkt"] == "spread" else (hs + as_) - b["line"]
                 win = (v > 0) if b["side"] in ("home", "over") else (v < 0)
