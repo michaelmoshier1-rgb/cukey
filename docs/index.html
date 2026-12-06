@@ -538,9 +538,12 @@ function smoothTV(tv, x, y) {   // [[time, value]...] -> resample onto an even t
   const sv = smoothVals(grid.map(g => g[1]), N / 40);   // about the same smoothing as the 1D Results chart
   return grid.map((g, i) => `${i ? 'L' : 'M'}${x(g[0]).toFixed(1)},${y(sv[i]).toFixed(1)}`).join('');
 }
+// when a bet's result landed: the game's end (tip + 3h), never later than when it was graded. Bets rebuilt
+// after the fact count on the day their game was played, not the night they were graded.
+const endT = b => { const g = new Date(b.graded_at).getTime(), e = b.start ? new Date(b.start).getTime() + 3 * 36e5 : g; return Math.min(g, e); };
 function drawPL(all, D, T) {
   const el = document.getElementById('c1'), hv = document.getElementById('hv'), hc = document.getElementById('hc'), hr_ = document.getElementById('hr');
-  const ev = all.filter(b => GRADED(b.result) && b.graded_at).map(b => ({t: new Date(b.graded_at).getTime(), u: b.profit || 0, r: b.result === 'push' ? 0 : (b.units || 1)})).sort((a, b) => a.t - b.t);
+  const ev = all.filter(b => GRADED(b.result) && b.graded_at).map(b => ({t: endT(b), u: b.profit || 0, r: b.result === 'push' ? 0 : (b.units || 1)})).sort((a, b) => a.t - b.t);
   const now = Date.now(), DAY = 864e5, mid = new Date(D + 'T' + pad(DAY_RESET_HOUR) + ':00').getTime();
   const locks = all.map(b => b.locked_at).filter(Boolean).map(s => new Date(s).getTime());
   const first = Math.min(ev.length ? ev[0].t : now, locks.length ? Math.min(...locks) : now);
@@ -610,7 +613,7 @@ function streakBadge(st) {
   return `<div class="stk" style="color:${c}">${ico}<span>${st.n}</span></div>`;
 }
 function boardTile(k, S, x, st) {
-  const pc = v => v == null ? '<span class="nil">—</span>' : `<span class="${cls(v)}">${Math.abs(v * 100).toFixed(1)}%</span>`;
+  const pc = v => v == null ? '<span class="nil">—</span>' : `<span class="${cls(v)}">${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}%</span>`;
   return `<div class="kpi bt ${x}" style="position:relative">${streakBadge(st)}<div class="k">${k}</div><div class="v ${cls(S.u)}">${sgnP(S.u)}u</div>
     <div class="rec2">${rec(S)}</div>
     <div class="ln"><span class="lb">ROI</span>${pc(S.roi)}</div>
@@ -659,7 +662,7 @@ function renderResults(m, D) {
 
   </div>`;
   // results by sport
-  const pcS = v => v == null ? '<span class="nil">—</span>' : `<span class="${cls(v)}">${Math.abs(v * 100).toFixed(1)}%</span>`;
+  const pcS = v => v == null ? '<span class="nil">—</span>' : `<span class="${cls(v)}">${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1)}%</span>`;
   h += `<div class="panel spb">` + SPORT_KEYS.map((k, i) => ({k, i, s: summ(all.filter(b => b.sport === k))})).sort((a, b) => b.s.u - a.s.u || a.i - b.i).map(({k, s}) => { const g = s.w + s.l + s.p;   // most units on top
     return `<div class="drow"><span class="spn">${SPORT_LABEL[k]}</span><span class="spr"><b class="${g ? cls(s.u) : ''}">${g ? sgnP(s.u) + 'u' : '0.00u'}</b><b class="w">${rec(s)}</b><span class="lb">ROI</span>${pcS(s.roi)}<span class="lb">CLV</span>${pcS(s.clv)}</span></div>`; }).join('') + `</div>`;
   // daily P&L
