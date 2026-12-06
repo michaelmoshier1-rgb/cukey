@@ -70,6 +70,19 @@ def devig(a, b):
     return pa / (pa + pb)
 
 
+def ml_probs(cur):
+    """No-vig (home, away) win % from a moneyline [None, home, away] or, in soccer, [None, home, away, draw].
+    With a draw price it's 3-way: home + draw + away = 100%, so one team's win % isn't 1 minus the other's."""
+    if not cur or cur[1] is None or cur[2] is None:
+        return None
+    ph, pa = am_prob(cur[1]), am_prob(cur[2])
+    pd = am_prob(cur[3]) if len(cur) > 3 and cur[3] is not None else 0.0
+    if ph is None or pa is None or pd is None or ph + pa + pd <= 0:
+        return None
+    t = ph + pa + pd
+    return ph / t, pa / t
+
+
 def ncdf(x):
     return 0.5 * (1 + math.erf(x / math.sqrt(2)))
 
