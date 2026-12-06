@@ -415,7 +415,7 @@ function combinedClvToday(Dd) {
 // ---- Model tab: one toggle per sport x line type, sorted by confidence ----
 const MKN = {spread: 'Spreads', total: 'Totals', ml: 'Moneylines'};
 const OPENM = new Set();
-const confCol = p => p == null ? 'var(--muted)' : p >= .95 ? 'var(--gold)' : p >= .6 ? 'var(--green)' : p >= .5 ? 'var(--muted)' : 'var(--red)';
+const confCol = p => p == null ? 'var(--muted)' : p >= .6 ? 'var(--green)' : p >= .5 ? 'var(--muted)' : 'var(--red)';
 function modelState(sp, md) {
   const E = md.eval || {}, held = (D.hold || {})[sp];
   if (!held && ['Medium', 'High', 'Proven'].includes(md.status)) return ['active', 'Active'];
@@ -434,7 +434,7 @@ function renderModel(m) {
     const id = r.sp + '|' + r.mk, p = r.E.p;
     return `<details class="slot mdl" data-id="${id}" ${OPENM.has(id) ? 'open' : ''}>
       <summary><span class="t" style="color:var(--text);font-size:15px">${lbl(r.sp)} ${MKN[r.mk]}</span>
-        <span class="mst ${r.st[0]}">${r.st[1]}</span><span class="s"></span>
+        <span class="mst ${r.st[0]}">${r.st[1]}</span>${r.st[0] === 'trend' ? '<span class="mst off">Inactive</span>' : ''}<span class="s"></span>
         <span class="mcf" style="color:${confCol(p)}">${p == null ? '—' : Math.round(p * 100) + '%'}</span><span class="chev">›</span></summary>
       <div class="body"><div class="mbx" id="mb-${r.sp}-${r.mk}"></div></div></details>`;
   }).join('') + (rows.length ? '' : '<div class="panel"><div class="empty">No models yet.</div></div>');
