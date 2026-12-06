@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       sports:
-        description: "Sports to backfill, space-separated (blank = all): nfl ncaaf nba ncaab nhl"
+        description: "Sports to backfill, space-separated (blank = all): nfl ncaaf nba ncaab nhl atp wta"
         required: false
         default: ""
 permissions:
