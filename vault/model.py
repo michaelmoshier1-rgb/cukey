@@ -299,12 +299,14 @@ def evaluate(rows, sport, mk, target="line"):
     err_0 = [abs(r["y"]) for r, p in preds]
     calls = [(r, p) for r, p in preds if abs(p) >= tau]
     hits = [(math.copysign(1, p) == math.copysign(1, r["y"])) for r, p in calls if r["y"] != 0]
-    clvs, by_cp, by_day, gaps = [], {}, {}, []
+    clvs, by_cp, by_day, gaps, moves = [], {}, {}, [], []
     for r, p in calls:
         c = clv_of(mk, sport, side_of(mk, p), r["cur"], r["g"]["close"][mk])
         if c is None:
             continue
         clvs.append(c)
+        a_, b_ = _level(mk, norm(mk, r["g"]["close"][mk])), _level(mk, r["cur"])
+        moves.append(abs(a_ - b_) if a_ is not None and b_ is not None else 0.0)
         gaps.append((abs(r["x"][1]), c))
         by_cp.setdefault(str(r["cp"]), []).append(c)
         by_day.setdefault(r["date"], []).append(c)
@@ -312,6 +314,17 @@ def evaluate(rows, sport, mk, target="line"):
     m = sum(clvs) / len(clvs) if clvs else None
     se = (np.std(clvs, ddof=1) / math.sqrt(len(clvs))) if len(clvs) > 2 else None
     p_real = ncdf(m / se) if (m is not None and se) else None
+    # robustness: the edge must survive without its biggest line moves (top ~10%: stale or lookahead openers, late
+    # news the model couldn't see). Calls in games whose line moved more than the 90th percentile are set aside.
+    rob = None
+    if len(clvs) >= 20:
+        cut = float(np.percentile(moves, 90))
+        keep = [c for c, mv in zip(clvs, moves) if mv <= cut]
+        if len(keep) > 2:
+            rm = sum(keep) / len(keep)
+            rse = float(np.std(keep, ddof=1) / math.sqrt(len(keep)))
+            rob = dict(n=len(keep), dropped=len(clvs) - len(keep), cut=round(cut, 2), clv=round(rm, 4),
+                       p=round(ncdf(rm / rse), 4) if rse else None)
     def _st(v):
         m_ = sum(v) / len(v)
         se_ = float(np.std(v, ddof=1) / math.sqrt(len(v))) if len(v) > 2 else None
@@ -347,7 +360,9 @@ def evaluate(rows, sport, mk, target="line"):
     sweet = max(elig, key=lambda kv: kv[1]["low"])[0] if elig else None
     return dict(n=len(preds), calls=len(calls), mae_model=round(float(np.mean(err_m)), 3), mae_naive=round(float(np.mean(err_0)), 3),
                 hit=round(sum(hits) / len(hits), 4) if hits else None, clv=round(m, 4) if m is not None else None,
-                clv_n=len(clvs), se=round(float(se), 4) if se else None, p=round(p_real, 4) if p_real is not None else None,
+                clv_n=len(clvs), se=round(float(se), 4) if se else None,
+                p=round(min(p_real, rob["p"]) if (rob and rob.get("p") is not None and p_real is not None) else p_real, 4) if p_real is not None else None,
+                p_all=round(p_real, 4) if p_real is not None else None, robust=rob,
                 by_cp=cps, sweet=sweet, cap=cap, trust=round(trust, 3) if trust is not None else None,
                 daily=[dict(d=d, n=len(v), clv=round(sum(v) / len(v), 4)) for d, v in sorted(by_day.items())])
 
@@ -377,7 +392,10 @@ def status(ev, n_games):
         return "Learning"
     if not ev.get("clv_n"):
         return "Quiet"          # trained, but it hasn't predicted any move big enough to act on
-    p = ev.get("p") or 0
+    p = ev.get("p") or 0                    # confidence after the robustness check (the lower of all bets / without big moves)
+    rob = ev.get("robust") or {}
+    if rob.get("clv") is not None and rob["clv"] <= 0 and ev["clv_n"] >= C.SMALL_SAMPLE_MIN:
+        return "Low"                        # its edge depends on a few huge line moves: not trusted to bet
     if ev["clv_n"] < 100:
         # a small sample can still go active if the evidence is already very strong (low-volume markets like NCAAF)
         return "Medium" if ev["clv_n"] >= C.SMALL_SAMPLE_MIN and p >= C.SMALL_SAMPLE_CONF else "Early"
