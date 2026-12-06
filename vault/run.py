@@ -29,8 +29,8 @@ def main(argv=None):
         log(sp, report[sp])
     store.flush()
 
-    if not state.get("asof_v1") or not state.get("retrain_after_backfill_v1") or not state.get("checkpoints_v3") or not state.get("ml_fix_v1"):   # one time: rebuild models on the full backfill
-        state["asof_v1"] = state["retrain_after_backfill_v1"] = state["ml_fix_v1"] = state["price_target_v1"] = state["agree_v2"] = state["checkpoints_v3"] = state["checkpoints_v2"] = now.isoformat(timespec="minutes")
+    if not state.get("asof_v1") or not state.get("retrain_after_backfill_v1") or not state.get("checkpoints_v3") or not state.get("small_sample_v1"):   # one time: rebuild models on the full backfill
+        state["asof_v1"] = state["retrain_after_backfill_v1"] = state["small_sample_v1"] = state["ml_fix_v1"] = state["price_target_v1"] = state["agree_v2"] = state["checkpoints_v3"] = state["checkpoints_v2"] = now.isoformat(timespec="minutes")
         argv = list(argv or []) + ["--retrain"]
     if not state.get("signs_fixed_v1"):          # one time: repair spreads ESPN stored with a flipped sign, then retrain
         from .store import repair_signs
