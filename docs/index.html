@@ -112,7 +112,8 @@ td.edg{color:var(--aqua);font-weight:600}
 .pills{display:inline-flex;gap:5px;margin-left:auto;flex:0 0 auto}
 .pill{display:inline-flex;align-items:baseline;gap:5px;border:1px solid var(--line);background:var(--card2);border-radius:8px;padding:4px 8px;font-size:11.5px;color:var(--muted);white-space:nowrap}
 .pill b{color:var(--text);font-size:12.5px;font-weight:700}
-.pill .w{color:var(--aqua);font-size:11px;font-weight:600}
+.pill .w{color:var(--aqua);font-size:11px;font-weight:600;position:relative}
+.pill .w .mol{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 16px);font-style:normal;font-size:4px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;white-space:nowrap;color:var(--aqua);opacity:.8}
 .pill.on.g{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 10px rgba(255,214,10,.4);background:rgba(255,214,10,.08)}.pill.on.g .pl{color:var(--gold);font-weight:600}
 .pill.on.p{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 10px rgba(255,214,10,.4);background:rgba(255,214,10,.08)}.pill.on.p .pl{color:var(--gold);font-weight:600}
 
@@ -334,16 +335,16 @@ function worstPrice(b) {
   if (be == null || b.edge == null) return null;
   return amOf(be + b.edge - 0.005);   // equal to the price = no room: anything worse isn't worth it
 }
-function betPills(b) {
+function betPills(b, first) {
   const w = worstPrice(b), lab = b.mkt === 'ml' ? (b.side === 'home' ? b.home : b.away) : b.mkt === 'total' ? `${b.side === 'over' ? 'O' : 'U'} ${b.line}` : betText(b);
-  return `<span class="pill on p"><span class="pl">${lab}</span><b>${fmtOdds(b.price)}</b>${w != null ? `<span class="w">${fmtOdds(w)}</span>` : ''}</span>`;
+  return `<span class="pill on p"><span class="pl">${lab}</span><b>${fmtOdds(b.price)}</b>${w != null ? `<span class="w">${first ? '<i class="mol">Min odds</i>' : ''}${fmtOdds(w)}</span>` : ''}</span>`;
 }
 function slotBody(items) {   // one line per bet; a game with two bets shows its matchup on both
   const MO = {spread: 0, ml: 1, total: 2};
-  return items.slice().sort((a, b) => a.start.localeCompare(b.start) || a.gid.localeCompare(b.gid) || MO[a.mkt] - MO[b.mkt]).map(f => {
+  return items.slice().sort((a, b) => a.start.localeCompare(b.start) || a.gid.localeCompare(b.gid) || MO[a.mkt] - MO[b.mkt]).map((f, i) => {
     const mu = `${logo(f.away_logo)}<b>${f.away}</b><span class="at">@</span>${logo(f.home_logo)}<b>${f.home}</b>`;
     const meta = `<span class="sub"><span class="sp">${lbl(f.sport)} · </span>${dayName(ymd(new Date(f.start)))} · ${tm(f.start)}</span>`;
-    return `<div class="game"><div class="row pink"><span class="lab2"><span class="top">${mu}</span>${meta}</span><span class="pills">${betPills(f)}</span></div></div>`;
+    return `<div class="game"><div class="row pink"><span class="lab2"><span class="top">${mu}</span>${meta}</span><span class="pills">${betPills(f, i === 0)}</span></div></div>`;
   }).join('');
 }
 function slotHTML(s, items, now) {
