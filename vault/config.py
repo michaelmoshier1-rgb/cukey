@@ -87,15 +87,21 @@ STEAM_MOVE_NHL_TOTAL = 0.5
 EVAL_DAYS = 45
 DEFAULT_LOCK_CP = 6           # until a sport's sweet spot is measured, bets lock 6 hours before tip
 
+# ---- when bets lock: any 15-minute scan where the edge clears the bar (no fixed lock times) ----
+EDGE_MIN_EXP_CLV = 0.01       # expected CLV after vig needed to lock a Cukey market (NHL totals, Challenger, WTA 125)
+NO_LOCK_HOURS = (0, 8)        # ET: nothing locks from midnight to 8am; any other time is fine
+TENNIS_CUTOFF_H = 2.0         # tennis: no locks inside 2h of Kalshi's scheduled start (real starts often run early)
+# Bet Slip markets bet live now, whatever their backtest says; their stats come only from the bets they lock
+ALWAYS_LIVE = {("nhl", "total"), ("atpc", "ml"), ("wtac", "ml")}
+MIN_ODDS_CLV = 0.0            # min odds shown on each play = the worst price that still keeps expected CLV >= 0
+
 # ---- tennis guards ----
 TENNIS_MIN_PROB = 0.20        # never bet a tennis side the market gives under 20% (+400 or longer): on Kalshi those lost
                               # 21-31% at open and 5-27% at close across every tour backtested
-# Challenger / WTA 125: late locks unless the data proves otherwise. The vig is ~3.3% at open vs ~1.9% at close and
-# every price band did worse at open, so an earlier lock time has to earn it with a big, positive sample.
-LATE_LOCK_SPORTS = {"atpc": 2, "wtac": 2}   # default lock: hours before the scheduled start
-EARLY_LOCK_MIN_CALLS = 300                  # an earlier lock time needs this many test calls with CLV > 0 even after noise
-# Strict activation (Challenger / WTA 125): 300+ walk-forward calls, CLV > 0 at 95% confidence after the
-# big-move robustness check, and a positive real-results ROI on those same test calls.
+LATE_LOCK_SPORTS = {}         # (retired: bets lock whenever the edge is there, so no sport waits for a late lock time)
+EARLY_LOCK_MIN_CALLS = 300
+# Strict activation (Challenger / WTA 125): 300+ walk-forward calls and CLV > 0 at 95% confidence after the
+# big-move robustness check.
 STRICT_SPORTS = {"atpc", "wtac"}
 STRICT_MIN_CALLS = 300
 UNIT = 1.0
