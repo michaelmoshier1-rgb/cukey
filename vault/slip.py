@@ -51,10 +51,12 @@ T_FEAT = [("bias", "League scoring", "Baseline."),
           ("tempo", "Tempo", "Expected possessions.")]
 
 # lock-time grid (minutes): after the line opens, and before tip
-OPEN_SLOTS = list(range(0, 12 * 60 + 1, 15))
-TIP_SLOTS = list(range(24 * 60, 0, -15))
+OPEN_SLOTS = list(range(15, 24 * 60 + 1, 15))     # 15 min to 24 h after the estimated open (never at it)
+TIP_SLOTS = list(range(24 * 60, 0, -15))          # 24 h to 15 min before tip (never before the estimated open + 15)
 SLOTS = [f"o{m}" for m in OPEN_SLOTS] + [f"t{m}" for m in TIP_SLOTS]
-DEFAULT_SLOT = "o0"
+DEFAULT_SLOT = "o15"     # until another time is proven: 15 minutes after most lines are usually up
+OPEN_DEFAULT = -165      # until learned: 9:15 PM the night before (minutes from game-day midnight)
+OPEN_MIN_SEEN = 30       # watched openings needed to estimate it
 SLOT_MIN_N = 20          # picks a lock time needs before it's rated
 TRUST_N = 100            # ... and before it can replace the default
 TRUST_DAYS = 10          # ... over at least this many game days
@@ -205,60 +207,96 @@ def exp_clv(md, gap):
 
 
 # ---------------- lock-time learning from the 15-minute readings ----------------
-def _mk_open(g, mk):
-    """(time the market's line first appeared, whether we watched it go up) - None if no line yet."""
-    for s in g.get("snaps") or []:
-        if cur_of(s, mk):
-            seen = bool(g.get("first_seen")) and g["first_seen"] < s[0]
-            return parse_t(s[0]), seen
-    return None
+# Lock times are measured from the ESTIMATED open: the time by which most of a slate's lines are usually up
+# (75% of the openings Cukey has watched), never the instant a line appears. Everything is anchored to that
+# (or back from tip), and no lock time is ever earlier than 15 minutes after it.
+OPEN_EST = {}                # market -> minutes from midnight (ET) of game day; negative = the night before
+
+
+def _midnight(g):
+    tip = parse_t(g["start"])
+    return tip.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _watched_opens(games, mk, now):
+    """Minutes from game-day midnight when each line we watched go up appeared (last 60 days)."""
+    out = []
+    lo = (now - timedelta(days=60)).isoformat()
+    for g in games:
+        fs = g.get("first_seen")
+        if not fs or g["start"] < lo:
+            continue
+        for x in g.get("snaps") or []:
+            if cur_of(x, mk):
+                if fs < x[0]:                        # we saw the game with no line, then the line appeared
+                    out.append((parse_t(x[0]) - _midnight(g)).total_seconds() / 60)
+                break
+    return sorted(out)
+
+
+def estimate_open(games, mk, now):
+    v = _watched_opens(games, mk, now)
+    if len(v) < OPEN_MIN_SEEN:
+        return dict(off=OPEN_DEFAULT, n=len(v), source="typical")
+    p75 = v[min(len(v) - 1, int(0.75 * len(v)))]
+    off = int(math.ceil(p75 / 15.0) * 15)
+    return dict(off=off, n=len(v), source="learned", p50=round(v[len(v) // 2]), share=round(sum(1 for x in v if x <= off) / len(v), 3))
+
+
+def clock_of(off):
+    """Minutes from game-day midnight -> '9:15 PM night before' / '11:00 AM day of'."""
+    d, m = divmod(int(off), 1440)
+    h, mm = divmod(m, 60)
+    t = f"{h % 12 or 12}:{mm:02d} {'AM' if h < 12 else 'PM'}"
+    return t + (" night before" if d == -1 else " day of" if d == 0 else f", {-d} days before")
+
+
+def est_open(g, mk):
+    return _midnight(g) + timedelta(minutes=OPEN_EST.get(mk, OPEN_DEFAULT))
+
+
+def slot_time(g, mk, slot):
+    """When this game's lock time falls: never before 15 minutes after the estimated open, never after 15 before tip."""
+    tip = parse_t(g["start"])
+    e = est_open(g, mk)
+    m = int(slot[1:])
+    t = e + timedelta(minutes=m) if slot[0] == "o" else tip - timedelta(minutes=m)
+    t = max(t, e + timedelta(minutes=15))
+    return min(t, tip - timedelta(minutes=15))
 
 
 def _line_at(g, mk, t_iso):
-    best = None
-    for s in g.get("snaps") or []:
-        if s[0] > t_iso:
-            break
-        c = cur_of(s, mk)
-        if c:
-            best = c
-    return best
-
-
-def slot_time(g, mk, slot, op=None):
-    """When a lock time falls for this game (None if it can't be known yet)."""
-    tip = parse_t(g["start"])
-    op = op if op is not None else _mk_open(g, mk)
-    m = int(slot[1:])
-    if slot[0] == "o":
-        if not op:
-            return None
-        t = op[0] + timedelta(minutes=m)
-        return min(t, tip - timedelta(minutes=15))
-    t = tip - timedelta(minutes=m)
-    if op and t < op[0]:
-        return op[0]                                # line wasn't up yet: bet when it goes up
-    return t
+    """The line on the board at a time. If it wasn't up yet (we were watching), the first line after it - that's
+    when the bet would really lock. None if we weren't watching yet."""
+    best, first = None, None
+    for x in g.get("snaps") or []:
+        c = cur_of(x, mk)
+        if not c:
+            continue
+        if x[0] <= t_iso:
+            best = (c, x[0])
+        elif first is None:
+            first = (c, x[0])
+    if best:
+        return best
+    if first and g.get("first_seen") and g["first_seen"] <= t_iso:
+        return first
+    return None
 
 
 def replay(g, mk, w, r):
-    """Every lock time for one finished game: {slot: [clv, gap]} where the rule would have bet."""
+    """Every lock time for one finished game: {slot: [clv, gap, moved our way]} where the rule would have bet."""
     cl = norm(mk, (g.get("close") or {}).get(mk))
-    op = _mk_open(g, mk)
-    if not cl or not op:
+    if not cl:
         return {}
     out = {}
     for sl in SLOTS:
-        if sl[0] == "o" and not op[1]:
-            continue                                # never saw this line open: can't time from the open
-        t = slot_time(g, mk, sl, op)
-        if t is None:
+        ti = slot_time(g, mk, sl).isoformat(timespec="minutes")
+        got = _line_at(g, mk, ti)
+        if not got:
             continue
-        ti = t.isoformat(timespec="minutes")
-        cur = _line_at(g, mk, ti)
-        if not cur:
-            continue
-        fr = fair(w, g, r, _inj_pair(g, ti))
+        cur, at = got
+        fr = fair(w, g, r, _inj_pair(g, at))
         side, gap = pick(mk, fr, cur)
         if gap < RULES[mk]["min_gap"]:
             continue
@@ -270,28 +308,41 @@ def replay(g, mk, w, r):
 
 
 def update_timing(timing, games, pre, w):
+    """timing = {"est": {...}, "games": {gid: {...}}}. Replays are redone if the estimated open moves."""
     n = 0
+    est = {mk: OPEN_EST.get(mk, OPEN_DEFAULT) for mk in ("spread", "total")}
+    if timing.get("est") != est:
+        timing.clear()
+        timing.update(est=est, games={})
+    tg = timing["games"]
     for g in games:
-        if g["id"] in timing or not g.get("close") or not g.get("snaps") or (g.get("result") or {}).get("hs") is None:
+        if g["id"] in tg or not g.get("close") or not g.get("snaps") or (g.get("result") or {}).get("hs") is None:
             continue
         r = pre.get(g["id"])
-        timing[g["id"]] = dict(d=g["start"][:10], **{mk: replay(g, mk, w, r) for mk in ("spread", "total") if eligible(mk, r)})
+        tg[g["id"]] = dict(d=g["start"][:10], **{mk: replay(g, mk, w, r) for mk in ("spread", "total") if eligible(mk, r)})
         n += 1
     return n
 
 
-def slot_label(sl):
+def slot_label(sl, mk=None):
     m = int(sl[1:])
     hm = f"{m // 60}:{m % 60:02d}"
     if sl[0] == "o":
-        return "At open" if m == 0 else f"Open + {hm}"
+        return f"Open + {hm}" + (f" · {clock_of(OPEN_EST.get(mk, OPEN_DEFAULT) + m).split(' night')[0].split(' day')[0].split(',')[0]}" if mk else "")
     return f"{hm} before tip"
+
+
+def lock_text(sl, mk):
+    if sl[0] == "o":
+        return clock_of(OPEN_EST.get(mk, OPEN_DEFAULT) + int(sl[1:]))
+    return slot_label(sl)
 
 
 def rate_slots(timing, mk):
     acc = defaultdict(list)
     days = defaultdict(set)
-    for gid, t in timing.items():
+    tg = timing.get("games") or {}
+    for gid, t in tg.items():
         for sl, v in (t.get(mk) or {}).items():
             acc[sl].append(v[0])
             days[sl].add(t["d"])
@@ -301,9 +352,8 @@ def rate_slots(timing, mk):
         n = len(v)
         m = float(np.mean(v)) if v else None
         se = max(float(np.std(v)), 0.02) / math.sqrt(n) if n > 1 else None
-        rows.append(dict(k=sl, label=slot_label(sl), n=n, days=len(days.get(sl, ())), clv=round(m, 4) if m is not None else None,
-                         score=round(m - se, 4) if n >= SLOT_MIN_N and se is not None else None,
-                         toward=None))
+        rows.append(dict(k=sl, label=slot_label(sl, mk), n=n, days=len(days.get(sl, ())), clv=round(m, 4) if m is not None else None,
+                         score=round(m - se, 4) if n >= SLOT_MIN_N and se is not None else None))
     rated = [x for x in rows if x["score"] is not None]
     best = max(rated, key=lambda x: x["score"]) if rated else None
     dflt = next(x for x in rows if x["k"] == DEFAULT_SLOT)
@@ -311,7 +361,7 @@ def rate_slots(timing, mk):
                    and (dflt["clv"] is None or best["score"] > dflt["clv"]))
     lock = best["k"] if trusted else DEFAULT_SLOT
     return dict(slots=rows, best=best["k"] if best else None, default=DEFAULT_SLOT, lock=lock, trusted=trusted,
-                lock_label=slot_label(lock), games=sum(1 for t in timing.values() if mk in t))
+                lock_label=lock_text(lock, mk), lock_slot=slot_label(lock), games=sum(1 for t in tg.values() if mk in t))
 
 
 # ---------------- bets ----------------
@@ -340,7 +390,7 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
                 continue
             sl = timing_rate[mk]["lock"]
             t = slot_time(g, mk, sl)
-            if t is None or now < _floor15(t):
+            if now < _floor15(t):
                 continue
             cur = cur_of(g["snaps"][-1], mk)
             if not cur:
@@ -420,8 +470,6 @@ def planned(games, pre, timing_rate, bets, decided, now):
             if _key(g, mk) in bets or _key(g, mk) in decided or not eligible(mk, r):
                 continue
             t = slot_time(g, mk, timing_rate[mk]["lock"])
-            if t is None:
-                continue                                # line not up yet: its lock time isn't known
             t = max(_floor15(t), _floor15(now) + timedelta(minutes=15)) if _floor15(t) <= now else _floor15(t)
             k = t.isoformat(timespec="minutes")
             e = out.setdefault(k, dict(slot=k, sports={SP: 0}, live_sports=[SP], games=0, live=True, mkts={}))
@@ -432,21 +480,18 @@ def planned(games, pre, timing_rate, bets, decided, now):
 
 
 def waiting(games, pre, trate, bets, decided, now):
-    """Qualifying games in the next 2 days whose line isn't up yet (their lock time can't be placed until it is)."""
-    n, mk_n = 0, defaultdict(int)
+    """Qualifying games whose lock time has come but DraftKings hasn't posted the line yet: they lock the moment it's up."""
+    n = 0
     for g in games:
         st = parse_t(g["start"])
-        if g.get("state") != "pre" or st <= now or (st - now).total_seconds() > 48 * 3600:
+        if g.get("state") != "pre" or st <= now:
             continue
         for mk in ("spread", "total"):
             if _key(g, mk) in bets or _key(g, mk) in decided or not eligible(mk, pre.get(g["id"])):
                 continue
-            if slot_time(g, mk, trate[mk]["lock"]) is None:
+            if now >= _floor15(slot_time(g, mk, trate[mk]["lock"])) and not cur_of((g.get("snaps") or [[None] * 9])[-1], mk):
                 n += 1
-                mk_n[mk] += 1
-    locks = {trate[mk]["lock"] for mk in mk_n}
-    how = "as soon as its line goes up" if locks <= {"o0"} else "at its market's lock time after the line goes up"
-    return dict(n=n, mkts=dict(mk_n), how=how)
+    return dict(n=n, how="the moment its line goes up")
 
 
 # ---------------- run ----------------
@@ -465,6 +510,9 @@ def run(store, now, games=None):
         save(P_MODEL, mdl)
     w = {k: np.array(v) for k, v in mdl["w"].items()}
     models = mdl["models"]
+    opens = {mk: estimate_open(games, mk, now) for mk in ("spread", "total")}
+    OPEN_EST.update({mk: o["off"] for mk, o in opens.items()})
+    state["opens"] = opens
     timing = load(P_TIME, {})
     if update_timing(timing, games, pre, w):
         save(P_TIME, timing)
@@ -487,9 +535,10 @@ def _agree(mk, md, timing, tr):
     n0 = sum(x["games"] for x in g0) or 1
     rows = {"open": dict(games=md.get("clv_n") or 0, toward=md.get("toward"), clv=md.get("clv"), label="At open (3 seasons)",
                          conv=round(sum(x["conv"] * x["games"] for x in g0) / n0, 3) if g0 else None)}
+    tg = timing.get("games") or {}
     for x in tr["slots"]:
-        if x["n"] >= SLOT_MIN_N and (x["k"] in (tr["best"], tr["lock"]) or x["k"] in ("o60", "o180", "t720", "t360", "t180", "t60", "t15")):
-            v = [t[mk][x["k"]] for t in timing.values() if x["k"] in (t.get(mk) or {})]
+        if x["n"] >= SLOT_MIN_N and (x["k"] in (tr["best"], tr["lock"]) or x["k"] in ("o15", "o60", "o180", "o360", "t720", "t360", "t180", "t60", "t15")):
+            v = [t[mk][x["k"]] for t in tg.values() if x["k"] in (t.get(mk) or {})]
             rows[x["k"]] = dict(games=x["n"], clv=x["clv"], label=x["label"],
                                 toward=round(float(np.mean([q[2] > 0 for q in v])), 3) if v else None,
                                 conv=round(float(np.mean([q[2] for q in v]) / max(np.mean([q[1] for q in v]), 0.1)), 3) if v else None)
@@ -516,5 +565,6 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state):
                planned=planned(games, pre, trate, bets, decided, now), waiting=waiting(games, pre, trate, bets, decided, now),
                models={SP: models}, history=hist,
                features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in S_FEAT], total=[dict(key=k, name=n, desc=d) for k, n, d in T_FEAT]),
-               teams=table[:400], league=meta, rules=RULES, slots=dict(default=DEFAULT_SLOT, min_n=SLOT_MIN_N, trust_n=TRUST_N, trust_days=TRUST_DAYS))
+               teams=table[:400], league=meta, rules=RULES, slots=dict(default=DEFAULT_SLOT, min_n=SLOT_MIN_N, trust_n=TRUST_N, trust_days=TRUST_DAYS),
+               opens={mk: dict(o, text=clock_of(o["off"])) for mk, o in (state.get("opens") or {}).items()})
     save(OUT, out)
