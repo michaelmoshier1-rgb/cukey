@@ -17,10 +17,16 @@ from .store import Store, grade
 from .util import ET, now_et, parse_t
 
 API = "https://api.elections.kalshi.com/trade-api/v2"
-SERIES = {"atp": "KXATPMATCH", "wta": "KXWTAMATCH"}
+SERIES = {"atp": "KXATPMATCH", "wta": "KXWTAMATCH", "atpc": "KXATPCHALLENGERMATCH", "wtac": "KXWTACHALLENGERMATCH"}
+NO_ESPN = {"atpc", "wtac"}   # ESPN doesn't cover Challengers / WTA 125: start times come from the prices (trim_starts)
 PAUSE = 0.07          # stay well under Kalshi's public rate limit
 MAX_OVERROUND = 1.06  # both players' asks must add up to 106% or less: a real two-sided market, not an empty book
 CLOSE_BEFORE_MIN = 30 # the close is the last reading at least this long before the scheduled start (no in-play prices)
+MAX_OVERROUND_SPORT = {"atpc": 1.08, "wtac": 1.08}   # thinner books one level down: allow a slightly wider spread
+
+
+def _mx(sport):
+    return MAX_OVERROUND_SPORT.get(sport, MAX_OVERROUND)
 
 
 def p2am(p):
@@ -72,22 +78,22 @@ def _pairs(markets):
             yield et, sorted(ms, key=lambda m: m["ticker"])
 
 
-def _liquid(pa, pb):
+def _liquid(pa, pb, mx=MAX_OVERROUND):
     """Both asks present and the book tight enough to be a real price (newly listed markets often show 93c/93c)."""
     try:
         pa, pb = float(pa), float(pb)
     except (TypeError, ValueError):
         return False
-    return 0.005 < pa < 0.995 and 0.005 < pb < 0.995 and pa + pb <= MAX_OVERROUND
+    return 0.005 < pa < 0.995 and 0.005 < pb < 0.995 and pa + pb <= mx
 
 
-def _row(pa, pb):
-    return [None, None, None, None, None, None, p2am(pa), p2am(pb)] if _liquid(pa, pb) else None
+def _row(pa, pb, mx=MAX_OVERROUND):
+    return [None, None, None, None, None, None, p2am(pa), p2am(pb)] if _liquid(pa, pb, mx) else None
 
 
-def _reading(a, b):
+def _reading(a, b, mx=MAX_OVERROUND):
     """[None x6, ml_a, ml_b] from each player's YES ask, or None if the market isn't a real two-sided price yet."""
-    return _row(a.get("yes_ask_dollars"), b.get("yes_ask_dollars"))
+    return _row(a.get("yes_ask_dollars"), b.get("yes_ask_dollars"), mx)
 
 
 def _am2p(x):
@@ -99,7 +105,7 @@ def clean(rec):
     open/close/grade from what's left. Returns True if anything changed."""
     s = rec.get("snaps") or []
     cut = (parse_t(rec["start"]) - timedelta(minutes=CLOSE_BEFORE_MIN)).isoformat(timespec="minutes")
-    keep = [x for x in s if x[7] is not None and x[8] is not None and _am2p(x[7]) + _am2p(x[8]) <= MAX_OVERROUND + 0.005
+    keep = [x for x in s if x[7] is not None and x[8] is not None and _am2p(x[7]) + _am2p(x[8]) <= _mx(rec.get("sport")) + 0.005
             and (x[0] <= cut or rec.get("state") == "pre")]
     if keep == s:
         return False
@@ -158,10 +164,10 @@ def update(store, sport, now):
             rec = dict(snaps=[], first_seen=(parse_t(ot) - timedelta(minutes=1)).isoformat(timespec="minutes") if fresh else stamp)
             n_new += 1
         rec.update(base)
-        begun = rec.get("real_start") and parse_t(rec["real_start"]) <= now      # ESPN says it already started
+        begun = (rec.get("real_start") and parse_t(rec["real_start"]) <= now) or bool(rec.get("inplay_from"))   # ESPN (or the prices) say it started
         if not begun and parse_t(rec["start"]) - timedelta(minutes=CLOSE_BEFORE_MIN) > now:
             rec["state"], rec["detail"] = "pre", "Scheduled"
-            r = _reading(a, b)
+            r = _reading(a, b, _mx(sport))
             if r is not None:
                 if not rec["snaps"] or rec["snaps"][-1][1:] != r:
                     rec["snaps"].append([stamp] + r)
@@ -191,7 +197,10 @@ def update(store, sport, now):
         store.put(sport, rec, month)
         n_final += 1
     try:
-        vs = verify_starts(store, sport, now - timedelta(days=2), now + timedelta(days=1))
+        if sport in NO_ESPN:
+            vs = trim_starts(store, sport, now - timedelta(days=2), now + timedelta(days=1))
+        else:
+            vs = verify_starts(store, sport, now - timedelta(days=2), now + timedelta(days=1))
     except Exception as e:                          # ESPN hiccup: try again next run
         vs = dict(error=str(e)[:80])
     return dict(games=len(live) // 2, new=n_new, moves=n_moves, finals=n_final, starts=vs)
@@ -262,7 +271,7 @@ def backfill(sport, store):
             ask, bid = _cv(c.get("yes_ask")), _cv(c.get("yes_bid"))
             if ask is None or bid is None:
                 continue
-            row = _row(ask, 1 - bid)                     # the other player's YES ask = 1 - this player's YES bid
+            row = _row(ask, 1 - bid, _mx(sport))         # the other player's YES ask = 1 - this player's YES bid
             t = datetime.fromtimestamp(int(c["end_period_ts"]), timezone.utc).astimezone(ET)
             if row is None or t > cut:
                 continue
@@ -283,7 +292,7 @@ def backfill(sport, store):
             store.flush()
             print(f"{sport}: {added} matches backfilled", flush=True)
     store.flush()
-    vs = verify_starts(store, sport)
+    vs = trim_starts(store, sport) if sport in NO_ESPN else verify_starts(store, sport)
     pts = attach_points(store, sport)
     hist = build_history(store, sport)
     return dict(settled_markets=len(mk), historical=n_hist, added=added, cleaned=n_clean, real_starts=vs, points=pts, history=hist)
@@ -422,13 +431,15 @@ def _int(v):
         return None
 
 
-def sackmann(sport, years):
-    """Matches with serve stats: names, tournament start, total points won by each player."""
+def sackmann(sport, years, all_rows=False):
+    """Matches with serve stats: names, tournament start, total points won by each player.
+    all_rows: also matches without serve stats (games won from the score), for rating warm-up."""
     import csv, io, urllib.request
     out = []
+    tour = C.SPORTS.get(sport, {}).get("tour", sport)
     for y in years:
-        for kind in ("", "_qual_chall", "_qual_itf") if sport == "atp" else ("", "_qual_itf"):
-            url = SACK.format(tour=sport, kind=kind, year=y)
+        for kind in ("", "_qual_chall", "_qual_itf") if tour == "atp" else ("", "_qual_itf"):
+            url = SACK.format(tour=tour, kind=kind, year=y)
             try:
                 with urllib.request.urlopen(url, timeout=60) as r:
                     text = r.read().decode("utf-8", "ignore")
@@ -438,6 +449,12 @@ def sackmann(sport, years):
                 wsv, w1, w2 = _int(row.get("w_svpt")), _int(row.get("w_1stWon")), _int(row.get("w_2ndWon"))
                 lsv, l1, l2 = _int(row.get("l_svpt")), _int(row.get("l_1stWon")), _int(row.get("l_2ndWon"))
                 if None in (wsv, w1, w2, lsv, l1, l2) or wsv + lsv < 20:
+                    if all_rows:
+                        g = _score_games(row.get("score"))
+                        d = row.get("tourney_date") or ""
+                        if g and row.get("winner_name") and row.get("loser_name") and len(d) == 8:
+                            out.append(dict(w=row.get("winner_name"), l=row.get("loser_name"), d=f"{d[:4]}-{d[4:6]}-{d[6:]}",
+                                            gw=g[0], gl=g[1], pw=None, pl=None, surface=(row.get("surface") or "").lower() or None, nostats=True))
                     continue
                 wn, ln = _norm(row.get("winner_name")), _norm(row.get("loser_name"))
                 d = row.get("tourney_date") or ""
@@ -450,6 +467,21 @@ def sackmann(sport, years):
                                 w=row.get("winner_name"), l=row.get("loser_name"), surface=(row.get("surface") or "").lower() or None,
                                 d=f"{d[:4]}-{d[4:6]}-{d[6:]}"))
     return out
+
+
+def _score_games(score):
+    """'6-4 3-6 7-6(5)' -> (winner games, loser games); None for walkovers / retirements with no games."""
+    gw = gl = 0
+    for part in (score or "").split():
+        part = part.split("(")[0]
+        if "-" not in part:
+            continue
+        a, b = part.split("-", 1)
+        try:
+            gw, gl = gw + int(a), gl + int(b)
+        except ValueError:
+            continue
+    return (gw, gl) if gw + gl > 0 else None
 
 
 def attach_points(store, sport):
@@ -514,9 +546,89 @@ def espn_history(sport, d0, d1):
     return list(out.values())
 
 
+# ---------- start times without ESPN (Challenger / WTA 125): the prices give it away ----------
+# Kalshi's time is the scheduled slot; matches "after the previous one" often start earlier. Pre-match prices drift;
+# once a match is live they jump with every break. Within 8 hours of the scheduled time, the first 15-minute (or hourly)
+# step where the win % moves 10+ points is taken as the start: that reading and everything after it are dropped, so
+# the close is always pre-match. A real pre-match shock (a withdrawal rumor) gets cut the same way - the safe side.
+JUMP = 0.10
+TRIM_WINDOW_H = 8
+
+
+def _ph(x):
+    pa, pb = _am2p(x[7]), _am2p(x[8])
+    return pa / (pa + pb) if pa + pb else None
+
+
+def trim_starts(store, sport, d0=None, d1=None):
+    n_cut = n_seen = 0
+    lo_s = d0.isoformat() if d0 else None
+    hi_s = d1.isoformat() if d1 else None
+    for g in store.all(sport):
+        if (lo_s and g["start"] < lo_s) or (hi_s and g["start"] > hi_s):
+            continue
+        s = g.get("snaps") or []
+        if len(s) < 2:
+            continue
+        n_seen += 1
+        win = (parse_t(g["start"]) - timedelta(hours=TRIM_WINDOW_H)).isoformat(timespec="minutes")
+        cut = None
+        for i in range(1, len(s)):
+            if s[i][0] < win:
+                continue
+            a, b = _ph(s[i - 1]), _ph(s[i])
+            if a is not None and b is not None and abs(b - a) >= JUMP:
+                cut = i
+                break
+        if cut is None:
+            continue
+        g["inplay_from"] = s[cut][0]
+        g["snaps"] = s[:cut]
+        for k in ("espn_open", "close", "grades"):
+            g.pop(k, None)
+        if g.get("state") != "pre":
+            _finish(g)
+            r = g.get("result") or {}
+            if g.get("close") and r.get("hs") is not None:
+                g["grades"] = grade({"ml": g["close"]["ml"]}, r["hs"], r["as"])
+        else:
+            g["state"], g["detail"] = "in", "In progress (price jump)"
+            if g["snaps"]:
+                g["espn_open"] = dict(ml=[g["snaps"][0][7], g["snaps"][0][8]])
+                _finish(g)
+        store.put(sport, g)
+        n_cut += 1
+    store.flush()
+    return dict(checked=n_seen, cut_at_jump=n_cut)
+
+
+def _sack_history(store, sport, years_back):
+    """Challenger / WTA 125 warm-up: every Sackmann match (tour, Challenger, qualifying, ITF) before Kalshi's first."""
+    games = store.all(sport)
+    if not games:
+        return dict(history=0)
+    first = parse_t(min(g["start"] for g in games))
+    d0 = (first - timedelta(days=365 * years_back)).date()
+    rows = []
+    for r in sackmann(sport, list(range(d0.year, first.year + 1)), all_rows=True):
+        sf = r.get("surface")
+        sf = "hard" if sf == "carpet" else sf if sf in ("hard", "clay", "grass") else None
+        if r.get("nostats"):
+            row = dict(d=r["d"], w=r["w"], l=r["l"], gw=r["gw"], gl=r["gl"], pw=None, pl=None, surface=sf)
+        else:
+            row = dict(d=r["d"], w=r["w"], l=r["l"], gw=None, gl=None, pw=r["pts"][_norm(r["w"])], pl=r["pts"][_norm(r["l"])], surface=sf)
+        if d0.isoformat() <= row["d"] < first.date().isoformat():
+            rows.append(row)
+    with open(os.path.join(C.DATA, f"tennis_history_{sport}.json"), "w") as f:
+        json.dump(sorted(rows, key=lambda h: h["d"]), f, separators=(",", ":"))
+    return dict(history=len(rows), with_points=sum(1 for r in rows if r["pw"] is not None))
+
+
 def build_history(store, sport, years_back=3):
     """Warm-up file for the ratings: ESPN results (games won) for the years before Kalshi's first match, plus
     Sackmann's point stats where his files have them. Saved to data/tennis_history_<sport>.json."""
+    if sport in NO_ESPN:
+        return _sack_history(store, sport, years_back)
     games = store.all(sport)
     if not games:
         return dict(history=0)
