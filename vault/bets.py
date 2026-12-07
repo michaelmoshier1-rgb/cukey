@@ -5,7 +5,7 @@ import os
 from datetime import timedelta
 
 from . import config as C, opens as OP
-from .model import clv_ev, clv_of, cur_of, norm, predict_at, predict_live, threshold
+from .model import clv_ev, clv_of, cur_of, norm, predict_at, predict_live, side_q, threshold
 from .util import am_dec, load, parse_t, save
 
 PATH = os.path.join(C.DATA, "bets.json")
@@ -40,10 +40,10 @@ def open_state(g, sl, now):
     return "missed"
 
 
-def lock_cp(model):
+def lock_cp(model, sport=None):
     sw = ((model or {}).get("eval") or {}).get("sweet")
     if sw is None:
-        return C.DEFAULT_LOCK_CP
+        return C.LATE_LOCK_SPORTS.get(sport, C.DEFAULT_LOCK_CP)
     return sw if isinstance(sw, str) and not sw.isdigit() else int(sw)
 
 
@@ -68,6 +68,10 @@ def guard(sport, mk, md, p):
     edges past a hard ceiling (bad data), or a gap to the market past this market's measured cap. A market's cap is only
     set once its own walk-forward test shows its biggest gaps losing CLV; until then nothing but the ceiling applies."""
     e = p.get("exp_clv") or 0
+    if mk == "ml" and C.SPORTS[sport].get("tennis"):
+        q = side_q(mk, p.get("cur"), p.get("side"))
+        if q is not None and q < C.TENNIS_MIN_PROB:
+            return f"market gives this side {q * 100:.0f}%: tennis never bets under {C.TENNIS_MIN_PROB * 100:.0f}% (longshots lose 20%+ on Kalshi)"
     if e > C.HARD_MAX_EXP_CLV:
         return f"edge +{e * 100:.1f}% is past the +{C.HARD_MAX_EXP_CLV * 100:.0f}% ceiling: likely bad data or news we can't see"
     cap = (((md or {}).get("eval") or {}).get("cap")) or {}
@@ -145,7 +149,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
         key = lambda mk: f"{sport}|{g['id']}|{mk}"
 
         def due(mk):
-            cp = lock_cp(live[mk])
+            cp = lock_cp(live[mk], sport)
             if cp == "open":
                 return open_state(g, OP.slot(g, oinfo), now) == "due"
             if isinstance(cp, str):
@@ -156,7 +160,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
         for mk, md in live.items():
             if key(mk) in bets or key(mk) in checked:
                 continue
-            if lock_cp(md) == "open" and open_state(g, OP.slot(g, oinfo), now) == "missed":
+            if lock_cp(md, sport) == "open" and open_state(g, OP.slot(g, oinfo), now) == "missed":
                 checked[key(mk)] = stamp            # its opening window passed before Cukey could lock it
                 continue
             if not due(mk):
@@ -171,7 +175,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
             if steam(g, sport, mk, now):
                 continue                            # line just jumped with no news we can see: look again next run
             checked[key(mk)] = stamp                # this game/market gets exactly one look
-            p = predict_live(g, sport, mk, live[mk], ratings.get(g["id"]), now, fm, cp=lock_cp(live[mk]))
+            p = predict_live(g, sport, mk, live[mk], ratings.get(g["id"]), now, fm, cp=lock_cp(live[mk], sport))
             if not p or abs(p["pred"]) < threshold(sport, mk, live[mk].get("target", "line")) or p["exp_clv"] is None or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
                 continue
             why = guard(sport, mk, live[mk], p)
@@ -189,7 +193,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
                 continue                            # the more reliable market already took this team this run
             keep.append((mk, p))
         for mk, p in keep:
-            cp = lock_cp(live[mk])
+            cp = lock_cp(live[mk], sport)
             sl = lock_time(g, cp, oinfo)
             if (now - sl).total_seconds() > 20 * 60:
                 sl = _floor15(now)                  # locked late (it waited on the other market): show it when it actually locked
@@ -221,7 +225,7 @@ def realign(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=No
             old = bets.get(k)
             if old and old["result"] != "pending":
                 continue
-            cp = lock_cp(md)
+            cp = lock_cp(md, sport)
             sl = lock_time(g, cp, oinfo)
             if sl > now:
                 if old:
@@ -286,7 +290,7 @@ def rebuild_week(bets, checked, games, sport, models, first_day, before, oinfo=N
             k = f"{sport}|{g['id']}|{mk}"
             if k in bets:
                 continue
-            cp = lock_cp(md)
+            cp = lock_cp(md, sport)
             sl = lock_time(g, cp, oinfo)
             if sl >= before:
                 continue                            # Cukey was live by then: its real decision stands
