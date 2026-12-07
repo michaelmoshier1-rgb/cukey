@@ -4,12 +4,12 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: cukey
-  cancel-in-progress: false
+  group: torvik            # its own lane: never holds up Cukey's 15-minute runs
+  cancel-in-progress: true
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,7 +27,6 @@ jobs:
         run: |
           git config user.name "cukey-bot"
           git config user.email "cukey-bot@users.noreply.github.com"
-          git add data/slip
+          git add data/slip/torvik data/slip/torvik_test.json || true
           git commit -m "torvik test" || echo "no changes"
-          git pull --rebase -X theirs || true
-          git push
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break; sleep 5; done
