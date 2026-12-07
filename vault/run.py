@@ -100,6 +100,12 @@ def main(argv=None):
         skips.clear()
         B.INTRA_RESET = now.strftime("%Y-%m-%d")
         state["fresh_start_v1"] = now.isoformat(timespec="minutes")
+    # bets from markets that are on hold don't count: drop them from the record (their games still train the models)
+    held = [k for k, b in bets.items() if b["sport"] in C.HOLD_SPORTS]
+    if held:
+        for k in held:
+            bets.pop(k)
+        log("removed bets from held sports:", held)
     if False and not state.get("realigned_v2"):   # retired: the record is live-only now           # one time (v2 also covers games already under way): first-run bets -> real lock times
         for sp in C.ORDER:
             r = B.realign(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp])
