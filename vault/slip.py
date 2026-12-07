@@ -494,6 +494,49 @@ def waiting(games, pre, trate, bets, decided, now):
     return dict(n=n, how="the moment its line goes up")
 
 
+# ---------------- one-time: what Bet Slip would have bet before it went live (opening lines) ----------------
+BACKFILL_FROM = "2026-12-01"
+
+
+def backfill(games, pre, bets, decided, first_day, last_day):
+    """Games from first_day through last_day, judged at DraftKings' opening line, with that morning's ratings and a
+    fair-line model fit only on games before first_day (no hindsight). Injuries count as unknown, as at the open."""
+    rows = [x for x in _train_rows(games, pre) if x["d"] < first_day]
+    w = dict(spread=_fit([x["xs"] for x in rows], [x["ym"] for x in rows]), total=_fit([x["xt"] for x in rows], [x["yt"] for x in rows], True))
+    made = 0
+    for g in games:
+        d = parse_t(g["start"]).strftime("%Y-%m-%d")
+        if not (first_day <= d <= last_day):
+            continue
+        r, o = pre.get(g["id"]), g.get("espn_open") or {}
+        if not r:
+            continue
+        fr = fair(w, g, r, [0.0, 0.0])
+        for mk in ("spread", "total"):
+            k = _key(g, mk)
+            if k in bets or k in decided or not eligible(mk, r):
+                continue
+            cur = o.get(mk)
+            if not cur or cur[0] is None:
+                continue
+            side, gap = pick(mk, fr, cur)
+            if gap < RULES[mk]["min_gap"]:
+                continue
+            price = cur[1] if side in ("home", "over") else cur[2]
+            if am_prob(price) is None:
+                continue
+            t = _floor15(slot_time(g, mk, DEFAULT_SLOT))
+            tip = parse_t(g["start"])
+            bets[k] = dict(key=k, sport=SP, gid=g["id"], mkt=mk, slot=t.isoformat(timespec="minutes"), locked_at=t.isoformat(timespec="minutes"),
+                           lock_rule="open (rebuilt)", rebuilt=True, side=side, line=cur[0], price=price, cur=list(cur), gap=round(gap, 1),
+                           fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1), edge=None,
+                           start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
+                           away=g["away"]["abbr"], home=g["home"]["abbr"], away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"),
+                           tv=g.get("tv"), units=UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
+            made += 1
+    return made
+
+
 # ---------------- models pulled in from Cukey (bets, lock times and stats exactly as Cukey runs them) ----------------
 FROM_CUKEY = [("nhl", "total")]
 
@@ -563,6 +606,9 @@ def run(store, now, games=None, cukey=None):
         save(P_TIME, timing)
     trate = {mk: rate_slots(timing, mk) for mk in ("spread", "total")}
     bets, decided = load(P_BETS, {}), load(P_DEC, {})
+    if not state.get("backfill_v1"):          # one time: Dec 1 up to the day Bet Slip went live, at opening lines
+        last = (parse_t(state["live_from"]) - timedelta(days=1)).strftime("%Y-%m-%d")
+        state["backfill_v1"] = dict(at=now.isoformat(timespec="minutes"), n=backfill(games, pre, bets, decided, BACKFILL_FROM, last), to=last)
     new = lock_due(games, pre, w, models, trate, bets, decided, now)
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
