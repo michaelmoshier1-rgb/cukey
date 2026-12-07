@@ -18,6 +18,8 @@ DEFAULT = {   # ET. football: weekday the week's lines go up (6 = Sunday); other
     "epl":   dict(mode="offset", day=4, clock="10:15"),   # learned from real openings once Cukey has seen 15
     "atp":   dict(mode="offset", day=1, clock="21:45"),   # Kalshi lists the next day's matches in the evening
     "wta":   dict(mode="offset", day=1, clock="21:45"),
+    "atpc":  dict(mode="offset", day=1, clock="21:45"),
+    "wtac":  dict(mode="offset", day=1, clock="21:45"),
 }
 
 
