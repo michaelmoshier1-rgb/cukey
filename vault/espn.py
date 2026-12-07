@@ -121,7 +121,7 @@ def team(c):
 
 def parse_event(ev):
     st_type = dget(ev, "season", "type")
-    if st_type is not None and st_type not in (2, 3):
+    if st_type in (1, 4):                           # preseason / off-season (US leagues); soccer uses its own big type ids
         return None
     comp = (ev.get("competitions") or [{}])[0]
     cs = comp.get("competitors") or []
