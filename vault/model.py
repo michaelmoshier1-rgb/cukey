@@ -457,11 +457,11 @@ def status(ev, n_games, sport=None):
     if n_games < C.MIN_TRAIN_GAMES or not ev:
         return "Learning"
     if sport in C.STRICT_SPORTS and ev.get("clv_n"):
-        # Challenger / WTA 125: 300+ calls, CLV > 0 at 95% after the robustness check, and positive real-results ROI
+        # Challenger / WTA 125: 300+ calls and CLV > 0 at 95% after the robustness check
         rob = ev.get("robust") or {}
         if ev["clv_n"] < C.STRICT_MIN_CALLS:
             return "Early"
-        if (ev.get("p") or 0) >= 0.95 and (rob.get("clv") or 0) > 0 and (ev.get("roi") or 0) > 0:
+        if (ev.get("p") or 0) >= 0.95 and (rob.get("clv") or 0) > 0:
             return "Proven"
         return "Low"
     if not ev.get("clv_n"):
