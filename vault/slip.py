@@ -202,8 +202,23 @@ def summarize(picks, mk):
 
 
 def exp_clv(md, gap):
+    """Expected CLV for a bet this far from the market: the walk-forward test's average for that gap band
+    (the straight-line fit if the band is too thin)."""
+    for x in (md or {}).get("gaps") or []:
+        if x["lo"] <= gap < (x["hi"] if x["hi"] is not None else 99) and x["games"] >= 30:
+            return x["clv"]
     a, b = (md or {}).get("edge_fit") or [-0.023, 0.0]
     return a + b * min(gap, 12)
+
+
+MIN_CLV = 0.0       # min odds = the worst price that still keeps expected CLV at break-even or better
+
+
+def set_edges(bets, models):
+    for b in bets.values():
+        if b.get("sport") == SP and b.get("gap") is not None and (b.get("edge") is None or b.get("min_clv") is None):
+            b["edge"] = round(exp_clv(models.get(b["mkt"]), b["gap"]), 4)
+            b["min_clv"] = MIN_CLV
 
 
 # ---------------- lock-time learning from the 15-minute readings ----------------
@@ -408,7 +423,7 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
             bets[k] = dict(key=k, sport=SP, gid=g["id"], mkt=mk, slot=slot.isoformat(timespec="minutes"), locked_at=stamp, lock_rule=sl,
                            side=side, line=cur[0], price=price, cur=cur, gap=round(gap, 1),
                            fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1),
-                           edge=round(ex, 4) if ex > 0.005 else None, start=g["start"], date=tip.strftime("%Y-%m-%d"),
+                           edge=round(ex, 4), min_clv=MIN_CLV, start=g["start"], date=tip.strftime("%Y-%m-%d"),
                            game=f"{g['away']['abbr']} @ {g['home']['abbr']}", away=g["away"]["abbr"], home=g["home"]["abbr"],
                            away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"), tv=g.get("tv"), units=UNIT,
                            clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
@@ -538,7 +553,7 @@ def backfill(games, pre, bets, decided, first_day, last_day):
 
 
 # ---------------- models pulled in from Cukey (bets, lock times and stats exactly as Cukey runs them) ----------------
-FROM_CUKEY = [("nhl", "total")]
+FROM_CUKEY = [("nhl", "total"), ("atpc", "ml"), ("wtac", "ml")]   # NHL totals, ATP Challenger, WTA 125
 
 
 def extra_bets(cukey):
@@ -546,9 +561,9 @@ def extra_bets(cukey):
 
 
 def from_cukey(cukey, now):
-    """-> (models {mkt: model}, history rows, lock windows, Cukey's line-open times, NHL ratings table)"""
+    """-> (models {sport: {mkt: model}}, history rows, lock windows, Cukey's line-open times, ratings tables {sport: rows})"""
     if not cukey:
-        return {}, [], [], {}, []
+        return {}, [], [], {}, {}
     from . import opens as OP
     from .bets import lock_cp, lock_time, open_state, ready
     models, hist, plan, opens = {}, [], {}, {}
@@ -561,7 +576,7 @@ def from_cukey(cukey, now):
         cp = lock_cp(md)
         live = ready(md) and sp not in C.HOLD_SPORTS
         when = OP.describe(oi) if cp == "open" else (f"{cp[1:]}h after open" if isinstance(cp, str) else f"{cp}h before tip")
-        models[mk] = dict({k: v for k, v in md.items() if k not in ("weights", "cap")}, src="cukey", live_cukey=live, lock_label=when)
+        models.setdefault(sp, {})[mk] = dict({k: v for k, v in md.items() if k not in ("weights", "cap")}, src="cukey", live_cukey=live, lock_label=when)
         hist += [h for h in cukey.get("history") or [] if h.get("sport") == sp and h.get("mkt") == mk and h.get("p") is not None]
         if not live:
             continue
@@ -579,7 +594,8 @@ def from_cukey(cukey, now):
             e["games"] += 1
             e["mkts"][f"{sp}|{mk}"] = e["mkts"].get(f"{sp}|{mk}", 0) + 1
     tables = cukey.get("tables") or {}
-    return models, hist, sorted(plan.values(), key=lambda e: e["slot"]), opens, (tables.get("nhl") or [])[:100]
+    tabs = {sp: (tables.get(sp) or [])[:(100 if sp == "nhl" else 300)] for sp, _ in FROM_CUKEY if tables.get(sp)}
+    return models, hist, sorted(plan.values(), key=lambda e: e["slot"]), opens, tabs
 
 
 # ---------------- run ----------------
@@ -610,6 +626,7 @@ def run(store, now, games=None, cukey=None):
         last = (parse_t(state["live_from"]) - timedelta(days=1)).strftime("%Y-%m-%d")
         state["backfill_v1"] = dict(at=now.isoformat(timespec="minutes"), n=backfill(games, pre, bets, decided, BACKFILL_FROM, last), to=last)
     new = lock_due(games, pre, w, models, trate, bets, decided, now)
+    set_edges(bets, models)
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
     xb = extra_bets(cukey)
@@ -664,11 +681,11 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
             pl.append(e)
     pl.sort(key=lambda e: e["slot"])
     out = dict(updated=now.isoformat(timespec="seconds"), live_from=state["live_from"], unit=UNIT, day_reset_hour=C.DAY_RESET_HOUR,
-               sports=[dict(key=SP, label="NCAAB", spread=True)] + ([dict(key="nhl", label="NHL", spread=False)] if xm else []),
+               sports=[dict(key=SP, label="NCAAB", spread=True)] + [dict(key=sp, label=C.SPORTS[sp]["label"], spread=False) for sp in xm],
                hold={}, bets=sorted(allb, key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
                planned=pl, waiting=waiting(games, pre, trate, bets, decided, now),
-               models={SP: models, **({"nhl": xm} if xm else {})}, history=hist + xh, opens=xo,
+               models={SP: models, **xm}, history=hist + xh, opens=xo,
                features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in S_FEAT], total=[dict(key=k, name=n, desc=d) for k, n, d in T_FEAT]),
-               teams={SP: table[:400], "nhl": xt}, league=meta, rules=RULES, slots=dict(default=DEFAULT_SLOT, min_n=SLOT_MIN_N, trust_n=TRUST_N, trust_days=TRUST_DAYS),
+               teams={SP: table[:400], **xt}, league=meta, rules=RULES, slots=dict(default=DEFAULT_SLOT, min_n=SLOT_MIN_N, trust_n=TRUST_N, trust_days=TRUST_DAYS),
                slip_opens={mk: dict(o, text=clock_of(o["off"])) for mk, o in (state.get("opens") or {}).items()})
     save(OUT, out)
