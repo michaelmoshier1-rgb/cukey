@@ -133,7 +133,7 @@ def main(argv=None):
     if dropped:
         log("same-team spread/ML pairs: dropped", dropped)
     from . import notify
-    notify.bets_locked([b for k, b in bets.items() if k not in before_keys])     # phone push (if NTFY_TOPIC is set)
+    new_ck = [b for k, b in bets.items() if k not in before_keys]   # no push for Cukey itself: Bet Slip sends the alerts
     B.update(bets, by_id, now)
     B.update(skips, by_id, now)                 # skipped bets are graded too: were the skips right?
     B.save_skips(skips)
@@ -152,7 +152,8 @@ def main(argv=None):
         from . import slip
         nb = slip.run(store, now, allg.get("ncaab"), cukey=dict(bets=bets, models=models, history=history, oinfo=oinfo,
                                                                 games={"nhl": allg.get("nhl") or []}, tables=tables))
-        notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE)
+        nb = list(nb) + [b for b in new_ck if (b["sport"], b["mkt"]) in slip.FROM_CUKEY]   # + Cukey models Bet Slip carries (NHL totals)
+        notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} Play{'s' if n != 1 else ''}")
         log("bet slip:", len(nb), "new bets")
     except Exception:
         traceback.print_exc()
