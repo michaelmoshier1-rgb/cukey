@@ -21,11 +21,14 @@ SPORTS = {
     # tennis: match winner only, priced from Kalshi (see kalshi.py), rated with surface Elo (see tennis.py)
     "atp":   dict(label="ATP",   path=None, q={}, ahead=3, season=None, sd=1.0, sd_tot=1.0, spread=False, tennis=True),
     "wta":   dict(label="WTA",   path=None, q={}, ahead=3, season=None, sd=1.0, sd_tot=1.0, spread=False, tennis=True),
+    # ATP Challenger and WTA 125: same Kalshi match-winner markets one level down (no ESPN coverage, see kalshi.trim_starts)
+    "atpc":  dict(label="Challenger", path=None, q={}, ahead=3, season=None, sd=1.0, sd_tot=1.0, spread=False, tennis=True, tour="atp"),
+    "wtac":  dict(label="WTA 125",    path=None, q={}, ahead=3, season=None, sd=1.0, sd_tot=1.0, spread=False, tennis=True, tour="wta"),
     # Premier League: 3-way moneyline (home / draw / away; Cukey bets home or away, the draw is priced in) and totals
     "epl":   dict(label="EPL",   path="soccer/eng.1", q={"limit": "200"}, ahead=7, season="2026-08-15", sd=1.65, sd_tot=1.6, spread=False,
                   k=0.05, hfa=0.3, soccer=True),
 }
-ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl", "epl", "atp", "wta"]
+ORDER = ["nfl", "ncaaf", "nba", "ncaab", "nhl", "epl", "atp", "wta", "atpc", "wtac"]
 TENNIS = {s for s, v in SPORTS.items() if v.get("tennis")}
 
 # last season, backfilled once so every model trains on a full year before it's tested on this one
@@ -53,7 +56,7 @@ OLDER_SEASONS = {"nfl": [("2023-09-01", "2024-02-15"), ("2024-09-01", "2025-02-1
                  "epl": [("2023-08-10", "2024-05-20"), ("2024-08-15", "2025-05-26")]}
 CFBD_YEARS = [2023, 2024, 2025, 2026]
 # walk-forward test window (days with games): long enough to cover ~2+ seasons, so an edge has to hold up across years
-EVAL_DAYS_SPORT = {"nfl": 120, "ncaaf": 130, "nba": 330, "ncaab": 280, "nhl": 330, "epl": 200, "atp": 300, "wta": 300}
+EVAL_DAYS_SPORT = {"nfl": 120, "ncaaf": 130, "nba": 330, "ncaab": 280, "nhl": 330, "epl": 200, "atp": 300, "wta": 300, "atpc": 300, "wtac": 300}
 # share of each team's rating kept over the offseason (the rest regresses to average): rosters turn over
 CARRYOVER = {"nfl": 0.67, "ncaaf": 0.5, "nba": 0.75, "ncaab": 0.5, "nhl": 0.65, "epl": 0.75}
 
