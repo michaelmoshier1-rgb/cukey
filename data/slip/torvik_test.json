@@ -1,0 +1,78 @@
+{
+ "games": 0,
+ "days": 0,
+ "variants": {
+  "ours": {
+   "spread": {
+    "games": 0,
+    "mae_to_close": null,
+    "opener_mae_to_close": null,
+    "mae_to_result": null,
+    "bets": 0,
+    "clv": null,
+    "total_clv": 0,
+    "p": null,
+    "by_season": {}
+   },
+   "total": {
+    "games": 0,
+    "mae_to_close": null,
+    "opener_mae_to_close": null,
+    "mae_to_result": null,
+    "bets": 0,
+    "clv": null,
+    "total_clv": 0,
+    "p": null,
+    "by_season": {}
+   }
+  },
+  "torvik": {
+   "spread": {
+    "games": 0,
+    "mae_to_close": null,
+    "opener_mae_to_close": null,
+    "mae_to_result": null,
+    "bets": 0,
+    "clv": null,
+    "total_clv": 0,
+    "p": null,
+    "by_season": {}
+   },
+   "total": {
+    "games": 0,
+    "mae_to_close": null,
+    "opener_mae_to_close": null,
+    "mae_to_result": null,
+    "bets": 0,
+    "clv": null,
+    "total_clv": 0,
+    "p": null,
+    "by_season": {}
+   }
+  },
+  "both": {
+   "spread": {
+    "games": 0,
+    "mae_to_close": null,
+    "opener_mae_to_close": null,
+    "mae_to_result": null,
+    "bets": 0,
+    "clv": null,
+    "total_clv": 0,
+    "p": null,
+    "by_season": {}
+   },
+   "total": {
+    "games": 0,
+    "mae_to_close": null,
+    "opener_mae_to_close": null,
+    "mae_to_result": null,
+    "bets": 0,
+    "clv": null,
+    "total_clv": 0,
+    "p": null,
+    "by_season": {}
+   }
+  }
+ }
+}
