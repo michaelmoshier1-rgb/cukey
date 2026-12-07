@@ -421,7 +421,9 @@ def verify_starts(store, sport, d0=None, d1=None):
 
 
 # ---------- point-level stats (Jeff Sackmann's match files: serve points played / won) ----------
-SACK = "https://raw.githubusercontent.com/JeffSackmann/tennis_{tour}/master/{tour}_matches{kind}_{year}.csv"
+# Sackmann's own GitHub repos stopped answering (404) in late 2026; this public mirror carries the same files
+# (CC BY-NC-SA 4.0), ATP tour + Challenger + qualifying and WTA tour + 125 + ITF, currently through early June 2026.
+SACK = "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main/{tour}/{tour}_matches{kind}_{year}.csv"
 
 
 def _int(v):
