@@ -88,7 +88,8 @@ EVAL_DAYS = 45
 DEFAULT_LOCK_CP = 6           # until a sport's sweet spot is measured, bets lock 6 hours before tip
 
 # ---- when bets lock: any 15-minute scan where the edge clears the bar (no fixed lock times) ----
-EDGE_MIN_EXP_CLV = 0.01       # expected CLV after vig needed to lock a Cukey market (NHL totals, Challenger, WTA 125)
+EDGE_MIN_EXP_CLV = 0.0025     # expected CLV after vig needed to lock a Cukey market (NHL totals, Challenger, WTA 125).
+                              # NHL totals walk-forward, scanning all day: 0.25%+ = 418 bets at +1.26% CLV (0.5%+: 312 at +1.56%; 1%+: 181 at +1.69%)
 NO_LOCK_HOURS = (0, 8)        # ET: nothing locks from midnight to 8am; any other time is fine
 TENNIS_CUTOFF_H = 2.0         # tennis: no locks inside 2h of Kalshi's scheduled start (real starts often run early)
 # Bet Slip markets bet live now, whatever their backtest says; their stats come only from the bets they lock
