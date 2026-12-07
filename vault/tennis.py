@@ -215,6 +215,8 @@ def build(games, sport, with_table=False, known_before=None):
             N[pl] = N.get(pl, 0) + 1
             NS[(pl, sf)] = NS.get((pl, sf), 0) + 1
             NE[pl] = NE.get(pl, 0) + 1
+    if sport in MARKET_ANCHORED:
+        _market_blend(games, sport, pre, known_before)
     if not with_table:
         return pre
     table = []
@@ -226,3 +228,83 @@ def build(games, sport, with_table=False, known_before=None):
                           grass=round(RS.get((pid, "grass"), R.get(pid, 0.0)), 4)))
     table.sort(key=lambda r: -r["dom"])
     return pre, table
+
+
+# ---------- Challenger / WTA 125: market-anchored fair line ----------
+# Walk-forward tests showed Kalshi's opening price already holds almost everything the player ratings know
+# (ratings alone: log loss 0.648 vs the opener's 0.574 on Challengers). So for these tours the fair win % starts
+# from the opening price and only adjusts it by what the market has tended to under-weight, with every weight
+# learned from earlier months only:
+#   - the opener itself, stretched or shrunk (Kalshi openers are a bit too close to 50/50: favorites win more)
+#   - where the point/Elo ratings disagree with the opener
+#   - each player's last 10 results vs. what their opening prices said (form the market hasn't caught up with)
+#   - back-to-back days (one player played yesterday, the other didn't)
+# Until 800 earlier matches exist, the fair line is the opener itself (no edge claimed).
+MARKET_ANCHORED = {"atpc", "wtac"}
+BLEND_MIN_TRAIN = 800
+BLEND_L2 = 5.0
+
+
+def _nv(ml):
+    if not ml or ml[0] is None or ml[1] is None:
+        return None
+    pa = 100 / (ml[0] + 100) if ml[0] > 0 else -ml[0] / (-ml[0] + 100)
+    pb = 100 / (ml[1] + 100) if ml[1] > 0 else -ml[1] / (-ml[1] + 100)
+    return pa / (pa + pb) if pa + pb > 0 else None
+
+
+def _fit_blend(X, y):
+    import numpy as np
+    prior = np.array([1.0, 0, 0, 0, 0])
+    w = prior.copy()
+    for _ in range(40):
+        p = 1 / (1 + np.exp(-X @ w))
+        g = X.T @ (y - p) - BLEND_L2 * (w - prior)
+        H = (X.T * (p * (1 - p))) @ X + BLEND_L2 * np.eye(len(w))
+        step = np.linalg.solve(H, g)
+        w += step
+        if np.abs(step).max() < 1e-6:
+            break
+    return w
+
+
+def _market_blend(games, sport, pre, known_before=None):
+    import numpy as np
+    from datetime import timedelta
+    from collections import defaultdict
+    res, last = defaultdict(list), {}
+    rows = []                                   # (game, features, y or None, time its result is known)
+    pending = []                                # results not yet folded into form (kept until 4h after start)
+    for g in sorted(games, key=lambda x: x["start"]):
+        t = parse_t(g["start"])
+        while pending and pending[0][0] <= t:   # fold in results known by now (4h after their start)
+            _, a_, b_, ya, po_ = pending.pop(0)
+            res[a_].append(ya - po_)
+            res[b_].append((1 - ya) - (1 - po_))
+        po = _nv((g.get("espn_open") or {}).get("ml"))
+        if po is None or g["id"] not in pre:
+            continue
+        a, b = key(g["home"].get("name") or g["home"].get("short")), key(g["away"].get("name") or g["away"].get("short"))
+        d = t.date()
+        b2b = (1 if a in last and (d - last[a]).days == 1 else 0) - (1 if b in last and (d - last[b]).days == 1 else 0)
+        last[a] = last[b] = d
+        x = [_lg(po), _lg(pre[g["id"]]["p"]) - _lg(po), sum(res[a][-10:]) - sum(res[b][-10:]), b2b, 1.0]
+        r = g.get("result") or {}
+        known_t = t + timedelta(hours=4)
+        y = None
+        if r.get("hs") is not None and (known_before is None or known_t <= known_before):
+            y = 1.0 if r["hs"] > r["as"] else 0.0
+            pending.append((known_t, a, b, y, po))
+            pending.sort(key=lambda z: z[0])
+        rows.append((g, x, y, known_t, po))
+    W = {}
+    for g, x, y, known_t, po in rows:
+        m = g["start"][:7]
+        if m not in W:                          # weights for this month: fit only on results known before it began
+            m0 = parse_t(g["start"]).replace(day=1, hour=0, minute=0)
+            tr = [(x_, y_) for _, x_, y_, kt, _ in rows if y_ is not None and kt <= m0]
+            W[m] = _fit_blend(np.array([z[0] for z in tr]), np.array([z[1] for z in tr])) if len(tr) >= BLEND_MIN_TRAIN else None
+        w = W[m]
+        p_rate = pre[g["id"]]["p"]
+        p = po if w is None else float(1 / (1 + np.exp(-np.dot(w, x))))
+        pre[g["id"]].update(p=round(p, 4), p_rating=p_rate, p_open=round(po, 4), form=round(x[2], 3), b2b=x[3])
