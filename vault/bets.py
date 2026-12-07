@@ -1,6 +1,6 @@
-"""Locked bets: one per game per market, taken at the sport's lock time (its measured sweet spot, or 6h before
-tip until that's known) when the model expects the line to move against one side by enough to beat the close
-after vig. Locked once, live-tracked until tip, closed, graded, never changed."""
+"""Locked bets: taken at any 15-minute scan (outside midnight-8am ET) where the model expects the line to move
+against one side by enough to beat the close after vig. One bet per side of a line, ever. Locked once,
+live-tracked until tip, closed, graded, never changed."""
 import os
 from datetime import timedelta
 
@@ -130,78 +130,70 @@ def _floor15(t):
     return t.replace(minute=t.minute - t.minute % 15, second=0, microsecond=0)
 
 
+def quiet(now):
+    """Midnight to 8am ET: nothing locks."""
+    lo, hi = C.NO_LOCK_HOURS
+    return lo <= now.hour < hi
+
+
+def taken(bets, sport, gid, mk, side):
+    """Once a side of a line is bet it's never bet again; the other side can still be, if it ever clears the bar."""
+    return any(b["sport"] == sport and b["gid"] == gid and b["mkt"] == mk and b["side"] == side for b in bets.values())
+
+
+def bet_key(sport, gid, mk, side):
+    return f"{sport}|{gid}|{mk}|{side}"
+
+
 def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=None, skips=None):
-    """Each game/market gets one look at its sport's lock time. A team's spread and moneyline are never both bet:
-    if both qualify on the same team, only the market with the more reliable model (then the bigger edge) locks,
-    and a less reliable market waits for the more reliable one's look before it decides."""
+    """Every 15-minute scan (outside midnight-8am ET): any game whose line gives a proven market an expected CLV of
+    EDGE_MIN_EXP_CLV or more locks right then, at the line on the board. Guards still apply: a line that just jumped
+    with no injury news we can see waits a run, gaps past a market's measured cap or the hard ceiling are skipped,
+    tennis never bets under 20% or inside 2h of the scheduled start. One bet per side of a line, ever; both sides of
+    the same line only if each clears the bar at its own time. A team's spread and moneyline are never both held."""
     made, stamp = 0, now.isoformat(timespec="minutes")
-    if sport in C.HOLD_SPORTS:
+    if sport in C.HOLD_SPORTS or quiet(now):
         return 0
-    live = {mk: md for mk, md in (models or {}).items() if ready(md)}
-    oinfo = oinfo or OP.DEFAULT[sport]
+    live = {mk: md for mk, md in (models or {}).items()
+            if ready(md) or ((sport, mk) in C.ALWAYS_LIVE and isinstance(md, dict) and md.get("weights"))}
+    if not live:
+        return 0
+    tennis = C.SPORTS[sport].get("tennis")
     for g in games:
         if g.get("state") != "pre" or not g.get("snaps"):
             continue
         tip = parse_t(g["start"])
         hours = (tip - now).total_seconds() / 3600
-        if hours <= 0:
+        if hours <= 0 or (tennis and hours < C.TENNIS_CUTOFF_H):
             continue
-        key = lambda mk: f"{sport}|{g['id']}|{mk}"
-
-        def due(mk):
-            cp = lock_cp(live[mk], sport)
-            if cp == "open":
-                return open_state(g, OP.slot(g, oinfo), now) == "due"
-            if isinstance(cp, str):
-                return now >= lock_time(g, cp, oinfo)
-            return hours <= cp
-
-        todo = []
-        for mk, md in live.items():
-            if key(mk) in bets or key(mk) in checked:
-                continue
-            if lock_cp(md, sport) == "open" and open_state(g, OP.slot(g, oinfo), now) == "missed":
-                checked[key(mk)] = stamp            # its opening window passed before Cukey could lock it
-                continue
-            if not due(mk):
-                continue
-            o = PAIR.get(mk)
-            if o in live and key(o) not in bets and key(o) not in checked and not due(o) \
-                    and reliability(live[o]) > reliability(md):
-                continue                            # wait: the more reliable same-team market hasn't had its look yet
-            todo.append(mk)
         cands = []
-        for mk in todo:
+        for mk, md in live.items():
             if steam(g, sport, mk, now):
                 continue                            # line just jumped with no news we can see: look again next run
-            checked[key(mk)] = stamp                # this game/market gets exactly one look
-            p = predict_live(g, sport, mk, live[mk], ratings.get(g["id"]), now, fm, cp=lock_cp(live[mk], sport))
-            if not p or abs(p["pred"]) < threshold(sport, mk, live[mk].get("target", "line")) or p["exp_clv"] is None or p["exp_clv"] < C.SIGNAL_MIN_EXP_CLV:
+            p = predict_live(g, sport, mk, md, ratings.get(g["id"]), now, fm)
+            if not p or abs(p["pred"]) < threshold(sport, mk, md.get("target", "line")) or p["exp_clv"] is None \
+                    or p["exp_clv"] < C.EDGE_MIN_EXP_CLV:
                 continue
-            why = guard(sport, mk, live[mk], p)
+            if taken(bets, sport, g["id"], mk, p["side"]):
+                continue                            # this side of this line is already bet
+            why = guard(sport, mk, md, p)
             if why:
-                _skip(skips, key(mk), sport, g, mk, p, why, now)
+                _skip(skips, bet_key(sport, g["id"], mk, p["side"]), sport, g, mk, p, why, now)
                 continue
             cands.append((mk, p))
         keep = []
         for mk, p in sorted(cands, key=lambda c: (reliability(live[c[0]]), c[1]["exp_clv"]), reverse=True):
             o = PAIR.get(mk)
-            ob = bets.get(key(o)) if o else None
-            if ob and ob["side"] == p["side"]:
+            if o and (taken(bets, sport, g["id"], o, p["side"]) or any(k == o and q["side"] == p["side"] for k, q in keep)):
                 continue                            # already holding this team in the other market
-            if o and any(k == o and q["side"] == p["side"] for k, q in keep):
-                continue                            # the more reliable market already took this team this run
             keep.append((mk, p))
         for mk, p in keep:
-            cp = lock_cp(live[mk], sport)
-            sl = lock_time(g, cp, oinfo)
-            if (now - sl).total_seconds() > 20 * 60:
-                sl = _floor15(now)                  # locked late (it waited on the other market): show it when it actually locked
-            bets[key(mk)] = dict(key=key(mk), sport=sport, gid=g["id"], mkt=mk, cp=cp, slot=sl.isoformat(timespec="minutes"), locked_at=stamp,
-                                 side=p["side"], line=p["line"], price=p["price"], cur=p["cur"], pred=p["pred"], edge=p["exp_clv"],
-                                 start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
-                                 away=g["away"]["abbr"], home=g["home"]["abbr"], away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"),
-                                 tv=g.get("tv"), units=C.UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
+            k = bet_key(sport, g["id"], mk, p["side"])
+            bets[k] = dict(key=k, sport=sport, gid=g["id"], mkt=mk, cp=p.get("cp"), slot=_floor15(now).isoformat(timespec="minutes"), locked_at=stamp,
+                           side=p["side"], line=p["line"], price=p["price"], cur=p["cur"], pred=p["pred"], edge=p["exp_clv"], min_clv=C.MIN_ODDS_CLV,
+                           start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
+                           away=g["away"]["abbr"], home=g["home"]["abbr"], away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"),
+                           tv=g.get("tv"), units=C.UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             made += 1
     return made
 
@@ -335,8 +327,9 @@ def dedupe(bets, models):
     for k, b in list(bets.items()):
         if b["mkt"] != "spread" or b["result"] != "pending":
             continue
-        o = bets.get(f"{b['sport']}|{b['gid']}|ml")
-        if not o or o["result"] != "pending" or o["side"] != b["side"]:
+        o = next((x for x in bets.values() if x["sport"] == b["sport"] and x["gid"] == b["gid"] and x["mkt"] == "ml"
+                  and x["side"] == b["side"] and x["result"] == "pending"), None)
+        if not o:
             continue
         ms = (models.get(b["sport"]) or {})
         rs = (reliability(ms.get("spread")), b.get("edge") or 0)
