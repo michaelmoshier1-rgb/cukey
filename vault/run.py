@@ -150,7 +150,8 @@ def main(argv=None):
 
     try:                                         # Bet Slip (NCAAB spreads & totals): its own model, bets and page data
         from . import slip
-        nb = slip.run(store, now, allg.get("ncaab"))
+        nb = slip.run(store, now, allg.get("ncaab"), cukey=dict(bets=bets, models=models, history=history, oinfo=oinfo,
+                                                                games={"nhl": allg.get("nhl") or []}, tables=tables))
         notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE)
         log("bet slip:", len(nb), "new bets")
     except Exception:
