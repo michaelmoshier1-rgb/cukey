@@ -86,6 +86,18 @@ STEAM_MOVE = {"spread": 2.5, "total": 3.0, "ml": 6.0}   # points (moneyline: win
 STEAM_MOVE_NHL_TOTAL = 0.5
 EVAL_DAYS = 45
 DEFAULT_LOCK_CP = 6           # until a sport's sweet spot is measured, bets lock 6 hours before tip
+
+# ---- tennis guards ----
+TENNIS_MIN_PROB = 0.20        # never bet a tennis side the market gives under 20% (+400 or longer): on Kalshi those lost
+                              # 21-31% at open and 5-27% at close across every tour backtested
+# Challenger / WTA 125: late locks unless the data proves otherwise. The vig is ~3.3% at open vs ~1.9% at close and
+# every price band did worse at open, so an earlier lock time has to earn it with a big, positive sample.
+LATE_LOCK_SPORTS = {"atpc": 2, "wtac": 2}   # default lock: hours before the scheduled start
+EARLY_LOCK_MIN_CALLS = 300                  # an earlier lock time needs this many test calls with CLV > 0 even after noise
+# Strict activation (Challenger / WTA 125): 300+ walk-forward calls, CLV > 0 at 95% confidence after the
+# big-move robustness check, and a positive real-results ROI on those same test calls.
+STRICT_SPORTS = {"atpc", "wtac"}
+STRICT_MIN_CALLS = 300
 UNIT = 1.0
 DAY_RESET_HOUR = 4            # before 4am ET the page still shows yesterday's betting day                # walk-forward test window (days)
 RETRAIN_HOUR = 5              # retrain once a day, first run after 5am ET
