@@ -151,7 +151,7 @@ def main(argv=None):
     try:                                         # Bet Slip (NCAAB spreads & totals): its own model, bets and page data
         from . import slip
         nb = slip.run(store, now, allg.get("ncaab"), cukey=dict(bets=bets, models=models, history=history, oinfo=oinfo,
-                                                                games={"nhl": allg.get("nhl") or []}, tables=tables))
+                                                                games={sp: allg.get(sp) or [] for sp, _ in slip.FROM_CUKEY}, tables=tables))
         nb = list(nb) + [b for b in new_ck if (b["sport"], b["mkt"]) in slip.FROM_CUKEY]   # + Cukey models Bet Slip carries (NHL totals)
         notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} Play{'s' if n != 1 else ''}")
         log("bet slip:", len(nb), "new bets")
