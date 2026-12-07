@@ -472,10 +472,10 @@ def planned(games, pre, timing_rate, bets, decided, now):
             t = slot_time(g, mk, timing_rate[mk]["lock"])
             t = max(_floor15(t), _floor15(now) + timedelta(minutes=15)) if _floor15(t) <= now else _floor15(t)
             k = t.isoformat(timespec="minutes")
-            e = out.setdefault(k, dict(slot=k, sports={SP: 0}, live_sports=[SP], games=0, live=True, mkts={}))
-            e["sports"][SP] += 1
+            e = out.setdefault(k, dict(slot=k, sports={}, live_sports=[SP], games=0, live=True, mkts={}))
+            e["sports"][SP] = e["sports"].get(SP, 0) + 1
             e["games"] += 1
-            e["mkts"][mk] = e["mkts"].get(mk, 0) + 1
+            e["mkts"][f"{SP}|{mk}"] = e["mkts"].get(f"{SP}|{mk}", 0) + 1
     return sorted(out.values(), key=lambda e: e["slot"])
 
 
@@ -494,8 +494,53 @@ def waiting(games, pre, trate, bets, decided, now):
     return dict(n=n, how="the moment its line goes up")
 
 
+# ---------------- models pulled in from Cukey (bets, lock times and stats exactly as Cukey runs them) ----------------
+FROM_CUKEY = [("nhl", "total")]
+
+
+def extra_bets(cukey):
+    return {k: b for k, b in ((cukey or {}).get("bets") or {}).items() if (b["sport"], b["mkt"]) in FROM_CUKEY}
+
+
+def from_cukey(cukey, now):
+    """-> (models {mkt: model}, history rows, lock windows, Cukey's line-open times, NHL ratings table)"""
+    if not cukey:
+        return {}, [], [], {}, []
+    from . import opens as OP
+    from .bets import lock_cp, lock_time, open_state, ready
+    models, hist, plan, opens = {}, [], {}, {}
+    for sp, mk in FROM_CUKEY:
+        md = ((cukey.get("models") or {}).get(sp) or {}).get(mk)
+        if not isinstance(md, dict) or "status" not in md:
+            continue
+        oi = (cukey.get("oinfo") or {}).get(sp) or OP.DEFAULT[sp]
+        opens[sp] = dict(oi, text=OP.describe(oi))
+        cp = lock_cp(md)
+        live = ready(md) and sp not in C.HOLD_SPORTS
+        when = OP.describe(oi) if cp == "open" else (f"{cp[1:]}h after open" if isinstance(cp, str) else f"{cp}h before tip")
+        models[mk] = dict({k: v for k, v in md.items() if k not in ("weights", "cap")}, src="cukey", live_cukey=live, lock_label=when)
+        hist += [h for h in cukey.get("history") or [] if h.get("sport") == sp and h.get("mkt") == mk and h.get("p") is not None]
+        if not live:
+            continue
+        for g in (cukey.get("games") or {}).get(sp) or []:
+            if g.get("state") != "pre" or parse_t(g["start"]) <= now:
+                continue
+            st = lock_time(g, cp, oi)
+            if cp == "open" and open_state(g, st, now) == "missed":
+                continue
+            if st <= now - timedelta(minutes=15):
+                continue
+            k = st.isoformat(timespec="minutes")
+            e = plan.setdefault(k, dict(slot=k, sports={}, live_sports=[sp], games=0, live=True, mkts={}))
+            e["sports"][sp] = e["sports"].get(sp, 0) + 1
+            e["games"] += 1
+            e["mkts"][f"{sp}|{mk}"] = e["mkts"].get(f"{sp}|{mk}", 0) + 1
+    tables = cukey.get("tables") or {}
+    return models, hist, sorted(plan.values(), key=lambda e: e["slot"]), opens, (tables.get("nhl") or [])[:100]
+
+
 # ---------------- run ----------------
-def run(store, now, games=None):
+def run(store, now, games=None, cukey=None):
     games = games if games is not None else store.all(SP)
     state = load(P_STATE, {})
     if not state.get("live_from"):
@@ -521,11 +566,12 @@ def run(store, now, games=None):
     new = lock_due(games, pre, w, models, trate, bets, decided, now)
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
-    ct = intraday(bets, now)
+    xb = extra_bets(cukey)
+    ct = intraday({**bets, **xb}, now)
     save(P_BETS, bets)
     save(P_DEC, decided)
     save(P_STATE, state)
-    export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state)
+    export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, cukey, xb)
     return new
 
 
@@ -545,7 +591,7 @@ def _agree(mk, md, timing, tr):
     return rows
 
 
-def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state):
+def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, cukey=None, xb=None):
     timing = load(P_TIME, {})
     models = {}
     for mk in ("spread", "total"):
@@ -559,12 +605,24 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state):
                                     by_cp=_agree(mk, md, timing, trate[mk])),
                           timing=trate[mk])
     hist = [dict(date=h["date"], sport=SP, mkt=mk, p=h["p"], clv=h["clv"], n=h["n"]) for mk in ("spread", "total") for h in mdl["models"][mk]["hist"]]
+    xm, xh, xp, xo, xt = from_cukey(cukey, now)
+    allb = list(bets.values()) + list((xb or {}).values())
+    pl = planned(games, pre, trate, bets, decided, now)
+    for e in xp:                                   # merge Cukey's lock windows into ours
+        m = next((q for q in pl if q["slot"] == e["slot"]), None)
+        if m:
+            m["games"] += e["games"]
+            m["sports"].update(e["sports"])
+            m["mkts"].update(e["mkts"])
+        else:
+            pl.append(e)
+    pl.sort(key=lambda e: e["slot"])
     out = dict(updated=now.isoformat(timespec="seconds"), live_from=state["live_from"], unit=UNIT, day_reset_hour=C.DAY_RESET_HOUR,
-               sports=[dict(key=SP, label="NCAAB", spread=True)], hold={},
-               bets=sorted(bets.values(), key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
-               planned=planned(games, pre, trate, bets, decided, now), waiting=waiting(games, pre, trate, bets, decided, now),
-               models={SP: models}, history=hist,
+               sports=[dict(key=SP, label="NCAAB", spread=True)] + ([dict(key="nhl", label="NHL", spread=False)] if xm else []),
+               hold={}, bets=sorted(allb, key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
+               planned=pl, waiting=waiting(games, pre, trate, bets, decided, now),
+               models={SP: models, **({"nhl": xm} if xm else {})}, history=hist + xh, opens=xo,
                features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in S_FEAT], total=[dict(key=k, name=n, desc=d) for k, n, d in T_FEAT]),
-               teams=table[:400], league=meta, rules=RULES, slots=dict(default=DEFAULT_SLOT, min_n=SLOT_MIN_N, trust_n=TRUST_N, trust_days=TRUST_DAYS),
-               opens={mk: dict(o, text=clock_of(o["off"])) for mk, o in (state.get("opens") or {}).items()})
+               teams={SP: table[:400], "nhl": xt}, league=meta, rules=RULES, slots=dict(default=DEFAULT_SLOT, min_n=SLOT_MIN_N, trust_n=TRUST_N, trust_days=TRUST_DAYS),
+               slip_opens={mk: dict(o, text=clock_of(o["off"])) for mk, o in (state.get("opens") or {}).items()})
     save(OUT, out)
