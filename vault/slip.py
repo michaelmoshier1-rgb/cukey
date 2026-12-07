@@ -2,9 +2,11 @@
 
 Every run (15 min):
   1. ratings (slip_ratings): KenPom-style efficiency, Elo, luck, strength of schedule, team-specific home court,
-     rest, injuries - rebuilt day by day so nothing uses hindsight
+     rest, injuries - rebuilt day by day so nothing uses hindsight. Plus market ratings (slip_market): team
+     strengths solved from this season's earlier closing lines
   2. fair line: a ridge regression that learns what each of those is worth in points (refit daily on every
-     finished game; weekly walk-forward for the honest test)
+     finished game; weekly walk-forward for the honest test). Games without market ratings yet (early season)
+     use a second fit on our ratings alone
   3. lock: every 15-minute scan outside midnight-8am ET. The moment our number is far enough from DraftKings'
      (and both teams have played enough), the bet locks at the line on the board: 1 unit. One bet per side of a line.
   4. lock time: until the data says otherwise, the open (first line we see, usually the night before). Every
@@ -21,7 +23,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
-from . import config as C, news, slip_ratings as SR
+from . import config as C, news, slip_market as SM, slip_ratings as SR
 from .model import clv_of, clv_ev, cur_of, norm
 from .util import am_dec, am_prob, load, ncdf, parse_t, save
 
@@ -49,6 +51,9 @@ T_FEAT = [("bias", "League scoring", "Baseline."),
           ("kp", "Efficiency total", "Both teams' adjusted offense vs the other's defense, at the expected tempo."),
           ("inj", "Injuries", "Regulars out on both teams, in starter-units."),
           ("tempo", "Tempo", "Expected possessions.")]
+S_FEAT_M = S_FEAT + [("mkt", "Market rating", "Home minus away team strength, solved from this season's earlier closing spreads.")]
+T_FEAT_M = T_FEAT + [("mkt", "Market total", "League total plus both teams' scoring effects, solved from this season's earlier closing totals.")]
+MODEL_V = 2      # bump to force today's refit
 
 # lock-time grid (minutes): after the line opens, and before tip
 OPEN_SLOTS = list(range(15, 24 * 60 + 1, 15))     # 15 min to 24 h after the estimated open (never at it)
@@ -71,6 +76,23 @@ def xt(g, r, inj):
     return [1.0, r["kp_total"], inj[0] + inj[1], r["tempo"]]
 
 
+def xs_m(g, r, inj):
+    return xs(g, r, inj) + [r["mkt"][0]]
+
+
+def xt_m(g, r, inj):
+    return xt(g, r, inj) + [r["mkt"][1]]
+
+
+def _fit_all(rows):
+    """Two fits: with market ratings (on games that have them) and ours alone (fallback)."""
+    w = dict(spread=_fit([x["xs"] for x in rows], [x["ym"] for x in rows]), total=_fit([x["xt"] for x in rows], [x["yt"] for x in rows], True))
+    mr = [x for x in rows if "xs_m" in x]
+    if len(mr) >= MIN_TRAIN:
+        w.update(spread_m=_fit([x["xs_m"] for x in mr], [x["ym"] for x in mr]), total_m=_fit([x["xt_m"] for x in mr], [x["yt"] for x in mr], True))
+    return w
+
+
 def _fit(X, y, icpt=False):
     X, y = np.array(X, float), np.array(y, float)
     L = np.eye(X.shape[1]) * RIDGE
@@ -80,6 +102,8 @@ def _fit(X, y, icpt=False):
 
 
 def fair(w, g, r, inj):
+    if r.get("mkt") and "spread_m" in w:
+        return dict(margin=float(np.dot(w["spread_m"], xs_m(g, r, inj))), total=float(np.dot(w["total_m"], xt_m(g, r, inj))))
     return dict(margin=float(np.dot(w["spread"], xs(g, r, inj))), total=float(np.dot(w["total"], xt(g, r, inj))))
 
 
@@ -111,7 +135,10 @@ def _train_rows(games, pre):
         if not r or res.get("hs") is None or not r.get("d1") or r.get("n", 0) < 1:
             continue
         inj = r.get("absent") or [0.0, 0.0]
-        rows.append(dict(d=g["start"][:10], g=g, r=r, xs=xs(g, r, inj), xt=xt(g, r, inj), ym=res["hs"] - res["as"], yt=res["hs"] + res["as"]))
+        x = dict(d=g["start"][:10], g=g, r=r, xs=xs(g, r, inj), xt=xt(g, r, inj), ym=res["hs"] - res["as"], yt=res["hs"] + res["as"])
+        if r.get("mkt"):
+            x.update(xs_m=xs_m(g, r, inj), xt_m=xt_m(g, r, inj))
+        rows.append(x)
     return sorted(rows, key=lambda x: x["d"])
 
 
@@ -126,7 +153,7 @@ def backtest(games, pre):
     tr, picks = [], []
     for wk in sorted(weeks):
         if len(tr) >= MIN_TRAIN:
-            w = dict(spread=_fit([x["xs"] for x in tr], [x["ym"] for x in tr]), total=_fit([x["xt"] for x in tr], [x["yt"] for x in tr], True))
+            w = _fit_all(tr)
             for x in weeks[wk]:
                 g, r = x["g"], x["r"]
                 o, c = g.get("espn_open") or {}, g.get("close") or {}
@@ -143,7 +170,7 @@ def backtest(games, pre):
                     picks.append(dict(d=x["d"], mk=mk, gap=round(gap, 2), clv=round(clv, 4), tow=round(tow, 2), n=r.get("n", 0), mo=x["d"][5:7],
                                       bet=gap >= RULES[mk]["min_gap"]))
         tr += weeks[wk]
-    w = dict(spread=_fit([x["xs"] for x in rows], [x["ym"] for x in rows]), total=_fit([x["xt"] for x in rows], [x["yt"] for x in rows], True))
+    w = _fit_all(rows)
     sd = dict(spread=float(np.std([x["ym"] - np.dot(w["spread"], x["xs"]) for x in rows])),
               total=float(np.std([x["yt"] - np.dot(w["total"], x["xt"]) for x in rows])))
     return w, sd, picks
@@ -532,7 +559,7 @@ def backfill(games, pre, bets, decided, first_day, last_day):
     """Games from first_day through last_day, judged at DraftKings' opening line, with that morning's ratings and a
     fair-line model fit only on games before first_day (no hindsight). Injuries count as unknown, as at the open."""
     rows = [x for x in _train_rows(games, pre) if x["d"] < first_day]
-    w = dict(spread=_fit([x["xs"] for x in rows], [x["ym"] for x in rows]), total=_fit([x["xt"] for x in rows], [x["yt"] for x in rows], True))
+    w = _fit_all(rows)
     made = 0
     for g in games:
         d = parse_t(g["start"]).strftime("%Y-%m-%d")
@@ -622,10 +649,13 @@ def run(store, now, games=None, cukey=None):
     pre, table, meta = SR.build(games)
     today = now.strftime("%Y-%m-%d")
     mdl = load(P_MODEL, {})
-    if mdl.get("date") != today or not mdl.get("w"):
+    refit = mdl.get("date") != today or not mdl.get("w") or mdl.get("v") != MODEL_V
+    recent = (now - timedelta(days=3)).strftime("%Y-%m-%d")     # market ratings: every day for the refit, else just what's needed now
+    SM.attach(games, pre, None if refit else {g["start"][:10] for g in games if g["start"][:10] >= recent})
+    if refit:
         w, sd, picks = backtest(games, pre)
         models = {mk: summarize(picks, mk) for mk in ("spread", "total")}
-        mdl = dict(date=today, w={k: [round(float(x), 5) for x in v] for k, v in w.items()}, sd=sd, models=models, meta=meta)
+        mdl = dict(date=today, v=MODEL_V, w={k: [round(float(x), 5) for x in v] for k, v in w.items()}, sd=sd, models=models, meta=meta)
         save(P_MODEL, mdl)
     w = {k: np.array(v) for k, v in mdl["w"].items()}
     models = mdl["models"]
@@ -646,6 +676,16 @@ def run(store, now, games=None, cukey=None):
                 os.remove(os.path.join(P_INTRA, f))
         state["reset_v2"] = state["live_from"]
         state.setdefault("backfill_v1", "skipped: fresh start")
+    if not state.get("mkt_v1"):               # one time: market ratings go live. NCAAB bets locked by the old model are
+        gone = [k for k, b in bets.items() if b.get("sport") == SP]     # removed; the new model re-locks whatever clears the bar
+        for k in gone:
+            bets.pop(k)
+        for k in [k for k in decided if k.startswith(SP + "|")]:
+            decided.pop(k)
+        p = os.path.join(P_INTRA, f"{today}.json")                    # today's CLV line restarts without them
+        if os.path.exists(p):
+            os.remove(p)
+        state["mkt_v1"] = dict(at=now.isoformat(timespec="minutes"), removed=gone)
     if not state.get("backfill_v1"):          # one time: Dec 1 up to the day Bet Slip went live, at opening lines
         last = (parse_t(state["live_from"]) - timedelta(days=1)).strftime("%Y-%m-%d")
         state["backfill_v1"] = dict(at=now.isoformat(timespec="minutes"), n=backfill(games, pre, bets, decided, BACKFILL_FROM, last), to=last)
@@ -764,7 +804,7 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
         p = md.get("p")
         status = "Proven" if p is not None and p >= .95 and md["clv_n"] >= 300 else "High" if p is not None and p >= .9 else \
             "Medium" if p is not None and p >= .75 else "Low"
-        models[mk] = dict(status=status, live=True, rule=RULES[mk], weights=mdl["w"][mk], sd=round(mdl["sd"][mk], 2),
+        models[mk] = dict(status=status, live=True, rule=RULES[mk], weights=mdl["w"].get(mk + "_m", mdl["w"][mk]), sd=round(mdl["sd"][mk], 2),
                           eval=dict(clv=md["clv"], clv_n=md["clv_n"], p=p, se=md.get("se"), toward=md.get("toward"), daily=md["daily"][-400:],
                                     sweet=trate[mk]["lock"], gaps=md["gaps"], seasons=md.get("seasons"), edge_fit=md.get("edge_fit"),
                                     by_cp=_agree(mk, md, timing, trate[mk])),
@@ -794,7 +834,8 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
                hold={}, bets=sorted(allb, key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
                planned=[], waiting=dict(n=0),
                models={SP: models, **xm}, history=hist + xh, opens=xo,
-               features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in S_FEAT], total=[dict(key=k, name=n, desc=d) for k, n, d in T_FEAT]),
+               features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in (S_FEAT_M if "spread_m" in mdl["w"] else S_FEAT)],
+                             total=[dict(key=k, name=n, desc=d) for k, n, d in (T_FEAT_M if "total_m" in mdl["w"] else T_FEAT)]),
                teams={SP: table[:400], **xt}, league=meta, rules=RULES, slots=dict(default=DEFAULT_SLOT, min_n=SLOT_MIN_N, trust_n=TRUST_N, trust_days=TRUST_DAYS),
                slip_opens={mk: dict(o, text=clock_of(o["off"])) for mk, o in (state.get("opens") or {}).items()})
     save(OUT, out)
