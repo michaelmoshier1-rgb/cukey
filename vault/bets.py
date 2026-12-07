@@ -136,9 +136,16 @@ def quiet(now):
     return lo <= now.hour < hi
 
 
-def taken(bets, sport, gid, mk, side):
-    """Once a side of a line is bet it's never bet again; the other side can still be, if it ever clears the bar."""
-    return any(b["sport"] == sport and b["gid"] == gid and b["mkt"] == mk and b["side"] == side for b in bets.values())
+def slip_reset():
+    """When Bet Slip's record restarted (its fresh start). Bets on Bet Slip markets from before it don't block new ones."""
+    return (load(os.path.join(C.DATA, "slip", "state.json"), {}) or {}).get("reset_v2") or ""
+
+
+def taken(bets, sport, gid, mk, side, since=""):
+    """Once a side of a line is bet it's never bet again; the other side can still be, if it ever clears the bar.
+    `since`: only bets locked at or after this time count (Bet Slip markets ignore bets from before its fresh start)."""
+    return any(b["sport"] == sport and b["gid"] == gid and b["mkt"] == mk and b["side"] == side
+               and (b.get("locked_at") or "") >= since for b in bets.values())
 
 
 def bet_key(sport, gid, mk, side):
@@ -159,6 +166,8 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
     if not live:
         return 0
     tennis = C.SPORTS[sport].get("tennis")
+    reset = slip_reset()
+    since = {mk: (reset if (sport, mk) in C.ALWAYS_LIVE else "") for mk in live}
     for g in games:
         if g.get("state") != "pre" or not g.get("snaps"):
             continue
@@ -174,7 +183,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
             if not p or abs(p["pred"]) < threshold(sport, mk, md.get("target", "line")) or p["exp_clv"] is None \
                     or p["exp_clv"] < C.EDGE_MIN_EXP_CLV:
                 continue
-            if taken(bets, sport, g["id"], mk, p["side"]):
+            if taken(bets, sport, g["id"], mk, p["side"], since[mk]):
                 continue                            # this side of this line is already bet
             why = guard(sport, mk, md, p)
             if why:
@@ -184,11 +193,13 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
         keep = []
         for mk, p in sorted(cands, key=lambda c: (reliability(live[c[0]]), c[1]["exp_clv"]), reverse=True):
             o = PAIR.get(mk)
-            if o and (taken(bets, sport, g["id"], o, p["side"]) or any(k == o and q["side"] == p["side"] for k, q in keep)):
+            if o and (taken(bets, sport, g["id"], o, p["side"], since.get(o, "")) or any(k == o and q["side"] == p["side"] for k, q in keep)):
                 continue                            # already holding this team in the other market
             keep.append((mk, p))
         for mk, p in keep:
             k = bet_key(sport, g["id"], mk, p["side"])
+            if k in bets:
+                k += "|" + stamp                    # a pre-fresh-start bet on this side keeps its own record on Cukey's page
             bets[k] = dict(key=k, sport=sport, gid=g["id"], mkt=mk, cp=p.get("cp"), slot=_floor15(now).isoformat(timespec="minutes"), locked_at=stamp,
                            side=p["side"], line=p["line"], price=p["price"], cur=p["cur"], pred=p["pred"], edge=p["exp_clv"], min_clv=C.MIN_ODDS_CLV,
                            start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
