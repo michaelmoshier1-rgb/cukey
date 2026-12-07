@@ -37,6 +37,23 @@ def main(argv=None):
         log("spread signs repaired:", repair_signs(store, C.ORDER), "games")
         state["signs_fixed_v1"] = now.isoformat(timespec="minutes")
         argv = list(argv or []) + ["--retrain"]
+    if not state.get("tennis_data_v1") or (now.weekday() == 0 and state.get("tennis_points_week") != today and now.hour >= C.RETRAIN_HOUR):
+        # Sackmann's own repos went dark; point stats and rating warm-up now come from a public mirror of his files.
+        # One time: Challenger / WTA 125 warm-up history + point stats for every tour, then retrain. After that,
+        # Mondays: pick up any newly mirrored point stats.
+        from . import kalshi as K
+        for sp in sorted(C.TENNIS):
+            try:
+                log(sp, "point stats:", K.attach_points(store, sp))
+                if not state.get("tennis_data_v1") and sp in K.NO_ESPN:
+                    log(sp, "warm-up history:", K.build_history(store, sp))
+            except Exception:
+                traceback.print_exc()
+        store.flush()
+        if not state.get("tennis_data_v1"):
+            argv = list(argv or []) + ["--retrain"]
+        state["tennis_data_v1"] = state.get("tennis_data_v1") or now.isoformat(timespec="minutes")
+        state["tennis_points_week"] = today
     allg = {sp: store.all(sp) for sp in C.ORDER}
     for sp in C.ORDER:                                   # injury reports / weather for the next 36h
         try:
