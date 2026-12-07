@@ -23,7 +23,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
-from . import config as C, news, slip_market as SM, slip_ratings as SR
+from . import agree as AG, config as C, news, slip_market as SM, slip_ratings as SR
 from .model import clv_of, clv_ev, cur_of, norm
 from .util import am_dec, am_prob, load, ncdf, parse_t, save
 
@@ -694,11 +694,20 @@ def run(store, now, games=None, cukey=None):
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
     xb = {k: b for k, b in extra_bets(cukey).items() if (b.get("locked_at") or "") >= state["live_from"]}   # Cukey bets from the reset on
+    agree = AG.start(now)                     # market agreement on every game, bet or not
+    track_ncaab(agree, games, pre, w)
+    cg = (cukey or {}).get("games") or {}
+    for sp_, mk_ in FROM_CUKEY:
+        AG.track_cukey(agree, sp_, mk_, cg.get(sp_) or [], ((cukey or {}).get("models") or {}).get(sp_, {}).get(mk_),
+                       ((cukey or {}).get("ratings") or {}).get(sp_), ((cukey or {}).get("fairs") or {}).get(sp_))
+    AG.grade(agree, {**{(SP, g["id"]): g for g in games}, **{(sp_, g["id"]): g for sp_, gs_ in cg.items() for g in gs_ or []}})
+    AG.prune(agree, now)
+    save(AG.P, agree)
     ct = intraday({**bets, **xb}, now)
     save(P_BETS, bets)
     save(P_DEC, decided)
     save(P_STATE, state)
-    export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, cukey, xb)
+    export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, cukey, xb, agree)
     return new
 
 
@@ -733,9 +742,32 @@ def _toward(b):
     return (b["close"] - b["line"]) * (-1 if b["side"] in ("home", "under") else 1)
 
 
-def live_models(allb, by_id, now):
-    """Confidence, CLV and market agreement for each Bet Slip market, from the bets it has locked and the closes we
-    watched them run into. Nothing from backtests. -> (models {sport: {mkt: ...}}, history rows)."""
+def track_ncaab(a, games, pre, w):
+    """Market agreement: our NCAAB call on every game at the first line we see (bet or not)."""
+    n = 0
+    for g in games:
+        if not AG._new(a, SP, g):
+            continue
+        r = pre.get(g["id"])
+        if not r or not r.get("d1"):
+            continue
+        s0 = g["snaps"][0]
+        fr = fair(w, g, r, _inj_pair(g, s0[0]))
+        for mk in ("spread", "total"):
+            k = f"{SP}|{g['id']}|{mk}"
+            cur = cur_of(s0, mk)
+            if k in a["calls"] or not cur or cur[1] is None or cur[2] is None:
+                continue
+            side, gap = pick(mk, fr, cur)
+            AG._put(a, SP, g, mk, side, gap, cur, dict(fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1)))
+            n += 1
+    return n
+
+
+def live_models(allb, by_id, now, agree=None):
+    """Each Bet Slip market: confidence and CLV from the bets it has locked; market agreement (strength, and how much
+    to trust our number vs the market) from every game with a line since tracking began, bet or not. Nothing from
+    backtests. -> (models {sport: {mkt: ...}}, history rows)."""
     from .model import norm
     out, hist = {}, []
     for sp, mk in LIVE_GROUPS:
@@ -784,11 +816,12 @@ def live_models(allb, by_id, now):
                                  toward=round(sum(1 for x in t if x > 0) / len(t), 3) if t else 0, away=round(sum(1 for x in t if x < 0) / len(t), 3) if t else 0))
         for b in done:
             b.pop("_close_ml", None)
-        p = st["p"]
+        p = st["p"]             # confidence: from the bets this market has locked
         status = "Learning" if st["n"] < 10 else "Proven" if p >= .95 and st["n"] >= 100 else "High" if p >= .85 else "Medium" if p >= .6 else "Low"
+        ag = AG.stats(agree, sp, mk) if agree else dict(games=0, p=None, trust=None, daily=[], bands=[], pending=0)   # strength: every game
         rule = (f"{RULES[mk]['min_gap']:g}+ pts from our number" if sp == SP else f"{C.EDGE_MIN_EXP_CLV * 100:g}%+ expected CLV")
         out.setdefault(sp, {})[mk] = dict(status=status, live=True, src="live", lock_label="Locks on edge", rule_text=rule,
-                                          eval=dict(clv=st["clv"], clv_n=st["n"], p=p, se=st["se"], open=len(bs) - len(done),
+                                          eval=dict(clv=st["clv"], clv_n=st["n"], p=p, se=st["se"], open=len(bs) - len(done), agree=ag,
                                                     toward=round(sum(1 for x in tw if x > 0) / len(tw), 3) if tw else None,
                                                     conv=(round(float(np.mean(tw)) / float(np.mean([b["gap"] for b in done if b.get("gap")])), 3)
                                                           if tw and any(b.get("gap") for b in done) else None),
@@ -796,7 +829,7 @@ def live_models(allb, by_id, now):
     return out, hist
 
 
-def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, cukey=None, xb=None):
+def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, cukey=None, xb=None, agree=None):
     timing = load(P_TIME, {})
     models = {}
     for mk in ("spread", "total"):
@@ -815,7 +848,7 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
     by_id = {(SP, g["id"]): g for g in games}
     for sp_, gs_ in ((cukey or {}).get("games") or {}).items():
         by_id.update({(sp_, g["id"]): g for g in gs_ or []})
-    lm, lh = live_models(allb, by_id, now)
+    lm, lh = live_models(allb, by_id, now, agree)
     models, hist = lm.get(SP, {}), lh
     xm = {sp_: lm.get(sp_, {}) for sp_ in xm} if xm else {sp_: v for sp_, v in lm.items() if sp_ != SP}
     xh = []
