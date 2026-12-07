@@ -83,14 +83,18 @@ def match(idx, name):
     return None
 
 
-def _get(url, tries=3):
+LAST_ERR = {}
+
+
+def _get(url, tries=2):
     for i in range(tries):
         try:
             req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with urllib.request.urlopen(req, timeout=15) as r:
                 return r.read()
-        except Exception:
-            time.sleep(1.5 * (i + 1))
+        except Exception as e:
+            LAST_ERR["e"] = f"{type(e).__name__}: {str(e)[:120]}"
+            time.sleep(1.0)
     return None
 
 
@@ -174,13 +178,17 @@ def save_cache(season, c):
 def ensure(dates, games, log=print, max_new=10**6):
     """Download (once) and cache the snapshots for these dates. -> {date: {team_id: [O, D, T]}}"""
     idx = team_index(games)
-    out, caches, new, unmatched = {}, {}, 0, set()
+    out, caches, new, unmatched, misses = {}, {}, 0, set(), 0
     for d in sorted(set(dates)):
         s = season_of(d)
         c = caches.setdefault(s, load_cache(s))
         if d not in c and new < max_new:
             rows = day(d)
             new += 1
+            misses = 0 if rows else misses + 1
+            if misses >= 8 and len(out) == 0:
+                log(f"torvik: first {misses} days all failed ({LAST_ERR.get('e', 'no data')}): Barttorvik isn't answering, stopping")
+                break
             if rows:
                 snap = {}
                 for name, v in rows.items():
