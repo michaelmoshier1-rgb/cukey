@@ -313,6 +313,20 @@ def clv_ev(clv, price):
     return q * (am_dec(price) - 1) - (1 - q)
 
 
+def _ret(mk, side, r):
+    """Units won betting 1u on `side` at the price read at this checkpoint (moneylines only; None otherwise / ungraded)."""
+    if mk != "ml" or not r["cur"]:
+        return None
+    res = (r["g"].get("result") or {})
+    if res.get("hs") is None:
+        return None
+    price = r["cur"][1] if side == "home" else r["cur"][2]
+    if price is None:
+        return None
+    won = (res["hs"] > res["as"]) == (side == "home")
+    return (am_dec(price) - 1) if won else -1.0
+
+
 def threshold(sport, mk, target="line"):
     if sport == "nhl" and mk == "total":
         return C.SIGNAL_MIN_NHL_TOTAL_PRICE if target == "price" else C.SIGNAL_MIN_NHL_TOTAL
@@ -340,11 +354,14 @@ def evaluate(rows, sport, mk, target="line"):
     err_0 = [abs(r["y"]) for r, p in preds]
     calls = [(r, p) for r, p in preds if abs(p) >= tau]
     hits = [(math.copysign(1, p) == math.copysign(1, r["y"])) for r, p in calls if r["y"] != 0]
-    clvs, by_cp, by_day, gaps, moves = [], {}, {}, [], []
+    if mk == "ml" and C.SPORTS[sport].get("tennis"):     # sides under the 20% floor are never bet, so they aren't tested
+        calls = [(r, p) for r, p in calls if (side_q(mk, r["cur"], side_of(mk, p)) or 0) >= C.TENNIS_MIN_PROB]
+    clvs, by_cp, by_day, gaps, moves, rets = [], {}, {}, [], [], []
     for r, p in calls:
         c = clv_of(mk, sport, side_of(mk, p), r["cur"], r["g"]["close"][mk])
         if c is None:
             continue
+        rets.append(_ret(mk, side_of(mk, p), r))
         clvs.append(c)
         a_, b_ = _level(mk, norm(mk, r["g"]["close"][mk])), _level(mk, r["cur"])
         moves.append(abs(a_ - b_) if a_ is not None and b_ is not None else 0.0)
@@ -398,12 +415,20 @@ def evaluate(rows, sport, mk, target="line"):
         cps[k]["trust"] = round(max(0.0, min(1.25, pxy / pxx)), 3) if pxx > 0 and n >= 30 else None
     # lock time = the checkpoint whose CLV is best even after allowing for noise (mean minus one standard error)
     elig = [(k, v) for k, v in cps.items() if v["n"] >= C.SWEET_MIN_CALLS and v.get("low") is not None]
+    late = C.LATE_LOCK_SPORTS.get(sport)
+    if late is not None:      # Challenger / WTA 125: anything earlier than the late default needs 300+ calls and CLV > 0 after noise
+        early = lambda k: k == "open" or k.startswith("o") or (k.isdigit() and int(k) > late)
+        elig = [(k, v) for k, v in elig if not early(k) or (v["n"] >= C.EARLY_LOCK_MIN_CALLS and v["low"] > 0)]
+        if not any(not early(k) for k, _ in elig):
+            elig.append((str(late), cps.get(str(late)) or dict(n=0, low=-1)))
     sweet = max(elig, key=lambda kv: kv[1]["low"])[0] if elig else None
     return dict(n=len(preds), calls=len(calls), mae_model=round(float(np.mean(err_m)), 3), mae_naive=round(float(np.mean(err_0)), 3),
                 hit=round(sum(hits) / len(hits), 4) if hits else None, clv=round(m, 4) if m is not None else None,
                 clv_n=len(clvs), se=round(float(se), 4) if se else None,
                 p=round(min(p_real, rob["p"]) if (rob and rob.get("p") is not None and p_real is not None) else p_real, 4) if p_real is not None else None,
                 p_all=round(p_real, 4) if p_real is not None else None, robust=rob,
+                roi=round(sum(x for x in rets if x is not None) / max(1, sum(1 for x in rets if x is not None)), 4) if any(x is not None for x in rets) else None,
+                roi_n=sum(1 for x in rets if x is not None),
                 by_cp=cps, sweet=sweet, cap=cap, trust=round(trust, 3) if trust is not None else None,
                 daily=[dict(d=d, n=len(v), clv=round(sum(v) / len(v), 4)) for d, v in sorted(by_day.items())])
 
@@ -428,9 +453,17 @@ def gap_cap(rows):
     return dict(measured=True, n=len(rows), clv_all=round(base, 4), **(best or {"gap": None}))
 
 
-def status(ev, n_games):
+def status(ev, n_games, sport=None):
     if n_games < C.MIN_TRAIN_GAMES or not ev:
         return "Learning"
+    if sport in C.STRICT_SPORTS and ev.get("clv_n"):
+        # Challenger / WTA 125: 300+ calls, CLV > 0 at 95% after the robustness check, and positive real-results ROI
+        rob = ev.get("robust") or {}
+        if ev["clv_n"] < C.STRICT_MIN_CALLS:
+            return "Early"
+        if (ev.get("p") or 0) >= 0.95 and (rob.get("clv") or 0) > 0 and (ev.get("roi") or 0) > 0:
+            return "Proven"
+        return "Low"
     if not ev.get("clv_n"):
         return "Quiet"          # trained, but it hasn't predicted any move big enough to act on
     p = ev.get("p") or 0                    # confidence after the robustness check (the lower of all bets / without big moves)
@@ -463,7 +496,7 @@ def train_sport(games, sport, ratings, fm=None, fm_at=None):
                 w = fit(rows)
                 res["weights"] = [round(float(v), 4) for v in w]
                 res["eval"] = evaluate(rows, sport, mk, target)
-            res["status"] = status(res.get("eval"), n_games)
+            res["status"] = status(res.get("eval"), n_games, sport)
             ev = res.get("eval") or {}
             score = (round(min(ev.get("p") or 0.0, 0.99), 2), (ev.get("clv") or 0.0) * (ev.get("clv_n") or 0))   # confidence, then edge x volume
             if best is None or score > best[0]:
