@@ -5,8 +5,8 @@ Every run (15 min):
      rest, injuries - rebuilt day by day so nothing uses hindsight
   2. fair line: a ridge regression that learns what each of those is worth in points (refit daily on every
      finished game; weekly walk-forward for the honest test)
-  3. lock: each game/market gets exactly one look, at that market's lock time. If our number is far enough from
-     DraftKings' (and both teams have played enough), the bet locks at the line on the board: 1 unit
+  3. lock: every 15-minute scan outside midnight-8am ET. The moment our number is far enough from DraftKings'
+     (and both teams have played enough), the bet locks at the line on the board: 1 unit. One bet per side of a line.
   4. lock time: until the data says otherwise, the open (first line we see, usually the night before). Every
      finished game is replayed at every 15-minute point from the open to tip - "would we have bet here, and what
      CLV would it have got?" - and once one point is proven better than the open, that's the new lock time.
@@ -216,8 +216,8 @@ MIN_CLV = 0.0       # min odds = the worst price that still keeps expected CLV a
 
 def set_edges(bets, models):
     for b in bets.values():
-        if b.get("sport") == SP and b.get("gap") is not None and (b.get("edge") is None or b.get("min_clv") is None):
-            b["edge"] = round(exp_clv(models.get(b["mkt"]), b["gap"]), 4)
+        if b.get("sport") == SP and b.get("gap") is not None and b.get("result") == "pending":
+            b["edge"] = cushion(b["mkt"], b["gap"])   # min odds from today's gap only
             b["min_clv"] = MIN_CLV
 
 
@@ -388,8 +388,26 @@ def _floor15(t):
     return t.replace(minute=t.minute - t.minute % 15, second=0, microsecond=0)
 
 
+def cushion(mk, gap):
+    """Min odds for an NCAAB bet: the points we have beyond the minimum gap, turned into win-% (a point is worth about
+    0.4/SD near a coin flip). The worst price you can take = the locked price's break-even + this cushion."""
+    sd = C.SPORTS[SP]["sd"] if mk == "spread" else C.SPORTS[SP]["sd_tot"]
+    return round(max(0.0, gap - RULES[mk]["min_gap"]) * 0.3989 / sd, 4)
+
+
+# "too good to be true": a gap this big usually means news we can't see (a scratch, a suspension): skip it
+MAX_GAP = {"spread": 12.0, "total": 15.0}
+
+
 def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
+    """Every 15-minute scan outside midnight-8am ET: a game locks the moment our number is far enough from
+    DraftKings' (min_gap) and both teams have played enough. Guards: a line that just jumped with no injury news
+    we can see waits a run; a gap past MAX_GAP is skipped (likely news). One bet per side of a line, ever; the other
+    side can still lock later if the line crosses over and clears the bar on its own."""
+    from .bets import quiet, steam, taken, bet_key
     made, stamp = [], now.isoformat(timespec="minutes")
+    if quiet(now):
+        return made
     for g in games:
         if g.get("state") != "pre" or not g.get("snaps"):
             continue
@@ -398,29 +416,26 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
             continue
         r = pre.get(g["id"])
         for mk in ("spread", "total"):
-            k = _key(g, mk)
-            if k in bets or k in decided:
-                continue
             if not eligible(mk, r):
-                continue
-            sl = timing_rate[mk]["lock"]
-            t = slot_time(g, mk, sl)
-            if now < _floor15(t):
                 continue
             cur = cur_of(g["snaps"][-1], mk)
             if not cur:
                 continue
             fr = fair(w, g, r, _inj_pair(g))
             side, gap = pick(mk, fr, cur)
-            if gap < RULES[mk]["min_gap"]:
-                decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number (needs {RULES[mk]['min_gap']:g})")
+            if gap < RULES[mk]["min_gap"] or taken(bets, SP, g["id"], mk, side):
                 continue
+            k = bet_key(SP, g["id"], mk, side)
+            if gap > MAX_GAP[mk]:
+                decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number: past the {MAX_GAP[mk]:g}-pt cap (likely news)")
+                continue
+            if steam(g, SP, mk, now):
+                continue                            # line just jumped with no injury news: look again next run
             price = cur[1] if side in ("home", "over") else cur[2]
             if am_prob(price) is None:
                 continue
-            slot = _floor15(t) if (now - t).total_seconds() < 20 * 60 else _floor15(now)
-            ex = exp_clv(models[mk], gap)
-            bets[k] = dict(key=k, sport=SP, gid=g["id"], mkt=mk, slot=slot.isoformat(timespec="minutes"), locked_at=stamp, lock_rule=sl,
+            ex = cushion(mk, gap)
+            bets[k] = dict(key=k, sport=SP, gid=g["id"], mkt=mk, slot=_floor15(now).isoformat(timespec="minutes"), locked_at=stamp, lock_rule="edge",
                            side=side, line=cur[0], price=price, cur=cur, gap=round(gap, 1),
                            fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1),
                            edge=round(ex, 4), min_clv=MIN_CLV, start=g["start"], date=tip.strftime("%Y-%m-%d"),
@@ -654,6 +669,82 @@ def _agree(mk, md, timing, tr):
     return rows
 
 
+LIVE_GROUPS = [(SP, "spread"), (SP, "total")] + FROM_CUKEY
+HRS_BANDS = [(24, None, "24h+ before tip"), (12, 24, "12-24h before"), (6, 12, "6-12h before"), (2, 6, "2-6h before"), (0, 2, "Under 2h before")]
+
+
+def _toward(b):
+    """How far the close moved our way after we locked (points; moneylines in win-% points). None until closed."""
+    if not b.get("close_final") or b.get("close") is None and b["mkt"] != "ml":
+        return None
+    if b["mkt"] == "ml":
+        from .model import side_q
+        g = b.get("_close_ml")
+        return None if g is None else (side_q("ml", g, b["side"]) - side_q("ml", b["cur"], b["side"])) * 100
+    return (b["close"] - b["line"]) * (-1 if b["side"] in ("home", "under") else 1)
+
+
+def live_models(allb, by_id, now):
+    """Confidence, CLV and market agreement for each Bet Slip market, from the bets it has locked and the closes we
+    watched them run into. Nothing from backtests. -> (models {sport: {mkt: ...}}, history rows)."""
+    from .model import norm
+    out, hist = {}, []
+    for sp, mk in LIVE_GROUPS:
+        bs = [b for b in allb if b["sport"] == sp and b["mkt"] == mk and b.get("result") != "void"]
+        done = sorted([b for b in bs if b.get("close_final") and b.get("clv") is not None], key=lambda b: b["start"])
+        for b in done:
+            if mk == "ml":
+                g = by_id.get((sp, b["gid"])) or {}
+                b["_close_ml"] = norm("ml", (g.get("close") or {}).get("ml"))
+        def stats(v):
+            n = len(v)
+            if n < 2:
+                return dict(n=n, clv=(round(v[0], 4) if n else None), se=None, p=None)
+            m = float(np.mean(v)); se = float(np.std(v, ddof=1) / math.sqrt(n))
+            return dict(n=n, clv=round(m, 4), se=round(se, 4), p=round(ncdf(m / se), 4) if se > 0 else None)
+        st = stats([b["clv"] for b in done])
+        tw = [t for t in (_toward(b) for b in done) if t is not None]
+        daily, by_d = [], defaultdict(list)
+        for b in done:
+            by_d[b["date"]].append(b["clv"])
+        run = []
+        for d in sorted(by_d):
+            run += by_d[d]
+            daily.append(dict(d=d, n=len(by_d[d]), clv=round(float(np.mean(by_d[d])), 4)))
+            s2 = stats(run)
+            if s2["p"] is not None:
+                hist.append(dict(date=d, sport=sp, mkt=mk, p=s2["p"], clv=s2["clv"], n=s2["n"]))
+        by_cp = {}
+        for lo, hi, lab in HRS_BANDS:
+            v = [b for b in done if b.get("locked_at") and lo <= (parse_t(b["start"]) - parse_t(b["locked_at"])).total_seconds() / 3600 < (hi or 1e9)]
+            if not v:
+                continue
+            t = [x for x in (_toward(b) for b in v) if x is not None]
+            gp = [b["gap"] for b in v if b.get("gap")]
+            by_cp[lab] = dict(label=lab, games=len(v), n=len(v), clv=round(float(np.mean([b["clv"] for b in v])), 4),
+                              toward=round(sum(1 for x in t if x > 0) / len(t), 3) if t else None,
+                              conv=round(float(np.mean(t)) / float(np.mean(gp)), 3) if t and gp and np.mean(gp) > 0 else None)
+        gaps = []
+        if sp == SP:
+            for lo, hi in ((5, 6), (6, 7), (7, 8), (8, 10), (10, None)):
+                v = [b for b in done if b.get("gap") is not None and lo <= b["gap"] < (hi or 99)]
+                if not v:
+                    continue
+                t = [x for x in (_toward(b) for b in v) if x is not None]
+                gaps.append(dict(lo=lo, hi=hi, games=len(v), bet=True, clv=round(float(np.mean([b["clv"] for b in v])), 4),
+                                 toward=round(sum(1 for x in t if x > 0) / len(t), 3) if t else 0, away=round(sum(1 for x in t if x < 0) / len(t), 3) if t else 0))
+        for b in done:
+            b.pop("_close_ml", None)
+        p = st["p"]
+        status = "Learning" if st["n"] < 10 else "Proven" if p >= .95 and st["n"] >= 100 else "High" if p >= .85 else "Medium" if p >= .6 else "Low"
+        rule = (f"{RULES[mk]['min_gap']:g}+ pts from our number" if sp == SP else f"{C.EDGE_MIN_EXP_CLV * 100:g}%+ expected CLV")
+        out.setdefault(sp, {})[mk] = dict(status=status, live=True, src="live", lock_label="Locks on edge", rule_text=rule,
+                                          eval=dict(clv=st["clv"], clv_n=st["n"], p=p, se=st["se"], open=len(bs) - len(done),
+                                                    toward=round(sum(1 for x in tw if x > 0) / len(tw), 3) if tw else None,
+                                                    daily=daily[-400:], by_cp=by_cp, gaps=gaps, seasons={}))
+    return out, hist
+
+
 def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, cukey=None, xb=None):
     timing = load(P_TIME, {})
     models = {}
@@ -670,6 +761,13 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
     hist = [dict(date=h["date"], sport=SP, mkt=mk, p=h["p"], clv=h["clv"], n=h["n"]) for mk in ("spread", "total") for h in mdl["models"][mk]["hist"]]
     xm, xh, xp, xo, xt = from_cukey(cukey, now)
     allb = list(bets.values()) + list((xb or {}).values())
+    by_id = {(SP, g["id"]): g for g in games}
+    for sp_, gs_ in ((cukey or {}).get("games") or {}).items():
+        by_id.update({(sp_, g["id"]): g for g in gs_ or []})
+    lm, lh = live_models(allb, by_id, now)
+    models, hist = lm.get(SP, {}), lh
+    xm = {sp_: lm.get(sp_, {}) for sp_ in xm} if xm else {sp_: v for sp_, v in lm.items() if sp_ != SP}
+    xh = []
     pl = planned(games, pre, trate, bets, decided, now)
     for e in xp:                                   # merge Cukey's lock windows into ours
         m = next((q for q in pl if q["slot"] == e["slot"]), None)
@@ -683,7 +781,7 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
     out = dict(updated=now.isoformat(timespec="seconds"), live_from=state["live_from"], unit=UNIT, day_reset_hour=C.DAY_RESET_HOUR,
                sports=[dict(key=SP, label="NCAAB", spread=True)] + [dict(key=sp, label=C.SPORTS[sp]["label"], spread=False) for sp in xm],
                hold={}, bets=sorted(allb, key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
-               planned=pl, waiting=waiting(games, pre, trate, bets, decided, now),
+               planned=[], waiting=dict(n=0),
                models={SP: models, **xm}, history=hist + xh, opens=xo,
                features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in S_FEAT], total=[dict(key=k, name=n, desc=d) for k, n, d in T_FEAT]),
                teams={SP: table[:400], **xt}, league=meta, rules=RULES, slots=dict(default=DEFAULT_SLOT, min_n=SLOT_MIN_N, trust_n=TRUST_N, trust_days=TRUST_DAYS),
