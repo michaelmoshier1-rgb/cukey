@@ -26,19 +26,19 @@ def _line(b):
         ln = b["line"] if b["side"] == "home" else -b["line"]
         what = f"{b['home'] if b['side'] == 'home' else b['away']} {'+' if ln > 0 else ''}{ln:g}"
     be = am_prob(b["price"])
-    worst = _am(be + (b.get("edge") or 0) - C.SIGNAL_MIN_EXP_CLV) if be is not None else None
+    worst = _am(be + b["edge"] - C.SIGNAL_MIN_EXP_CLV) if be is not None and b.get("edge") else None
     return f"{C.SPORTS[b['sport']]['label']} {b['game']}: {what} {_odds(b['price'])}" + (f" (min {_odds(worst)})" if worst is not None else "")
 
 
-def bets_locked(new_bets):
+def bets_locked(new_bets, name="Cukey", page=PAGE):
     topic = os.environ.get("NTFY_TOPIC", "").strip()
     if not topic or not new_bets:
         return False
     body = "\n".join(_line(b) for b in sorted(new_bets, key=lambda b: (b["start"], b["game"])))
     n = len(new_bets)
     req = urllib.request.Request(f"https://ntfy.sh/{topic}", data=body.encode("utf-8"), method="POST",
-                                 headers={"Title": f"Cukey: {n} bet{'s' if n != 1 else ''} locked", "Tags": "cucumber",
-                                          "Priority": "high", "Click": PAGE})
+                                 headers={"Title": f"{name}: {n} bet{'s' if n != 1 else ''} locked", "Tags": "cucumber",
+                                          "Priority": "high", "Click": page})
     try:
         urllib.request.urlopen(req, timeout=15)
         return True
