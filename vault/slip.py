@@ -637,6 +637,15 @@ def run(store, now, games=None, cukey=None):
         save(P_TIME, timing)
     trate = {mk: rate_slots(timing, mk) for mk in ("spread", "total")}
     bets, decided = load(P_BETS, {}), load(P_DEC, {})
+    if not state.get("reset_v2"):              # one time: fresh start. Results, Today's CLV and model confidence count
+        bets.clear()                            # only bets locked from here on (lock-on-edge going live)
+        decided.clear()
+        state["live_from"] = now.isoformat(timespec="minutes")
+        if os.path.isdir(P_INTRA):
+            for f in os.listdir(P_INTRA):
+                os.remove(os.path.join(P_INTRA, f))
+        state["reset_v2"] = state["live_from"]
+        state.setdefault("backfill_v1", "skipped: fresh start")
     if not state.get("backfill_v1"):          # one time: Dec 1 up to the day Bet Slip went live, at opening lines
         last = (parse_t(state["live_from"]) - timedelta(days=1)).strftime("%Y-%m-%d")
         state["backfill_v1"] = dict(at=now.isoformat(timespec="minutes"), n=backfill(games, pre, bets, decided, BACKFILL_FROM, last), to=last)
@@ -644,7 +653,7 @@ def run(store, now, games=None, cukey=None):
     set_edges(bets, models)
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
-    xb = extra_bets(cukey)
+    xb = {k: b for k, b in extra_bets(cukey).items() if (b.get("locked_at") or "") >= state["live_from"]}   # Cukey bets from the reset on
     ct = intraday({**bets, **xb}, now)
     save(P_BETS, bets)
     save(P_DEC, decided)
@@ -741,6 +750,8 @@ def live_models(allb, by_id, now):
         out.setdefault(sp, {})[mk] = dict(status=status, live=True, src="live", lock_label="Locks on edge", rule_text=rule,
                                           eval=dict(clv=st["clv"], clv_n=st["n"], p=p, se=st["se"], open=len(bs) - len(done),
                                                     toward=round(sum(1 for x in tw if x > 0) / len(tw), 3) if tw else None,
+                                                    conv=(round(float(np.mean(tw)) / float(np.mean([b["gap"] for b in done if b.get("gap")])), 3)
+                                                          if tw and any(b.get("gap") for b in done) else None),
                                                     daily=daily[-400:], by_cp=by_cp, gaps=gaps, seasons={}))
     return out, hist
 
