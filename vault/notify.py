@@ -1,47 +1,165 @@
-"""Phone push when bets lock, through ntfy (free app, no account): set the repo secret NTFY_TOPIC to your topic name."""
-import os, urllib.request
+"""One run (every 15 minutes): record lines -> lock closes -> grade -> ratings -> model (daily refit) -> signals -> page."""
+import os, sys, traceback
 
-from . import config as C
-from .util import am_prob
+from . import bets as B, config as C, export, fair as F, model, news, opens as OP, ratings as R, record, signals, site
+from .store import Store
+from .util import load, now_et, parse_t, save, ymd
 
-PAGE = "https://michaelmoshier1-rgb.github.io/cukey/"
-
-
-def _am(q):
-    if q is None or not 0 < q < 1:
-        return None
-    return round(-100 * q / (1 - q)) if q >= 0.5 else round(100 * (1 - q) / q)
+STATE = os.path.join(C.DATA, "state.json")
+MODELS = os.path.join(C.DATA, "model", "current.json")
+HISTORY = os.path.join(C.DATA, "model", "history.json")
+FAIR = os.path.join(C.DATA, "model", "fair.json")
 
 
-def _odds(x):
-    return "" if x is None else (f"+{x:g}" if x > 0 else f"{x:g}")
+def log(*a):
+    print(*a, flush=True)
 
 
-def _line(b):
-    if b["mkt"] == "ml":
-        what = b["home"] if b["side"] == "home" else b["away"]
-    elif b["mkt"] == "total":
-        what = f"{'O' if b['side'] == 'over' else 'U'} {b['line']:g}"
-    else:
-        ln = b["line"] if b["side"] == "home" else -b["line"]
-        what = f"{b['home'] if b['side'] == 'home' else b['away']} {'+' if ln > 0 else ''}{ln:g}"
-    be = am_prob(b["price"])
-    worst = _am(be + b["edge"] - C.SIGNAL_MIN_EXP_CLV) if be is not None and b.get("edge") else None
-    return f"{C.SPORTS[b['sport']]['label']} {b['game']}: {what} {_odds(b['price'])}" + (f" (min {_odds(worst)})" if worst is not None else "")
+def main(argv=None):
+    now = now_et()
+    today = ymd(now)
+    state = load(STATE, {})
+    store, report = Store(), {}
+    for sp in C.ORDER:
+        try:
+            report[sp] = record.update_sport(store, sp, now)
+        except Exception as e:
+            traceback.print_exc()
+            report[sp] = {"error": str(e)[:200]}
+        log(sp, report[sp])
+    store.flush()
+
+    if not state.get("asof_v1") or not state.get("retrain_after_backfill_v1") or not state.get("checkpoints_v3") or not state.get("poisson_v1"):   # one time: rebuild models on the full backfill
+        state["asof_v1"] = state["retrain_after_backfill_v1"] = state["poisson_v1"] = state["ratings_fix_v1"] = state["robust_v1"] = state["small_sample_v1"] = state["ml_fix_v1"] = state["price_target_v1"] = state["agree_v2"] = state["checkpoints_v3"] = state["checkpoints_v2"] = now.isoformat(timespec="minutes")
+        argv = list(argv or []) + ["--retrain"]
+    if not state.get("signs_fixed_v1"):          # one time: repair spreads ESPN stored with a flipped sign, then retrain
+        from .store import repair_signs
+        log("spread signs repaired:", repair_signs(store, C.ORDER), "games")
+        state["signs_fixed_v1"] = now.isoformat(timespec="minutes")
+        argv = list(argv or []) + ["--retrain"]
+    allg = {sp: store.all(sp) for sp in C.ORDER}
+    for sp in C.ORDER:                                   # injury reports / weather for the next 36h
+        try:
+            n = news.update(store, sp, allg[sp], now)
+            if n:
+                log(sp, f"injury news: {n} games changed")
+        except Exception:
+            traceback.print_exc()
+    store.flush()
+    ratings, tables = {}, {}
+    for sp in C.ORDER:
+        ratings[sp], tables[sp] = R.build(allg[sp], sp, with_table=True)
+
+    models, history, fairs = load(MODELS, {}), load(HISTORY, []), load(FAIR, {})
+    if "--retrain" in (argv or []) or not models or not fairs or (state.get("trained") != today and now.hour >= C.RETRAIN_HOUR):
+        for sp in C.ORDER:
+            try:
+                fairs[sp] = F.train(allg[sp], sp, ratings[sp])
+            except Exception as e:
+                traceback.print_exc()
+                fairs[sp] = {"error": str(e)[:200]}
+            for mk, fmd in (fairs.get(sp) or {}).items():
+                if isinstance(fmd, dict) and fmd.get("eval"):
+                    history.append(dict(date=today, sport=sp, mkt="fair-" + mk, n_games=fmd["n"], weights=fmd.get("weights"),
+                                        mae=fmd["eval"]["mae"], mae_close=fmd["eval"]["mae_close"], gap=fmd["eval"]["gap"]))
+            try:
+                models[sp] = model.train_sport(allg[sp], sp, ratings[sp], fairs.get(sp), F.asof(allg[sp], sp, ratings[sp]))
+            except Exception as e:
+                traceback.print_exc()
+                models[sp] = {"error": str(e)[:200]}
+            for mk, md in (models.get(sp) or {}).items():
+                if not isinstance(md, dict) or "status" not in md:
+                    continue
+                ev = md.get("eval") or {}
+                history.append(dict(date=today, sport=sp, mkt=mk, status=md["status"], n_games=md["n_games"], n_rows=md["n_rows"],
+                                    weights=md.get("weights"), mae_model=ev.get("mae_model"), mae_naive=ev.get("mae_naive"),
+                                    hit=ev.get("hit"), clv=ev.get("clv"), clv_n=ev.get("clv_n"), p=ev.get("p"), sweet=ev.get("sweet")))
+        history = [h for i, h in enumerate(history) if not any(
+            h2["date"] == h["date"] and h2["sport"] == h["sport"] and h2["mkt"] == h["mkt"] for h2 in history[i + 1:])]
+        save(MODELS, models, compact=False)
+        save(FAIR, fairs, compact=False)
+        save(HISTORY, history)
+        state["trained"] = today
+        log("model refit:", {sp: {mk: md.get("status") for mk, md in (models.get(sp) or {}).items() if isinstance(md, dict)} for sp in C.ORDER})
+
+    sig = signals.load_all()
+    by_id = {(sp, g["id"]): g for sp in C.ORDER for g in allg[sp]}
+    made = 0
+    for sp in C.ORDER:
+        made += signals.log_live(sig, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp))
+    signals.grade_all(sig, by_id)
+    signals.save_all(sig)
+    log(f"signals: {made} new, {len(sig)} total")
+
+    oinfo = {sp: OP.learn(allg[sp], sp) for sp in C.ORDER}
+    bets, checked = B.load_all()
+    skips = B.load_skips()
+    if not state.get("fresh_start_v1"):          # one time: the record starts clean, with live locks only from here on
+        log("fresh start: cleared", len(bets), "bets and", len(skips), "skips (this season's games still train the models)")
+        bets.clear()
+        skips.clear()
+        B.INTRA_RESET = now.strftime("%Y-%m-%d")
+        state["fresh_start_v1"] = now.isoformat(timespec="minutes")
+    # bets from markets that are on hold don't count: drop them from the record (their games still train the models)
+    held = [k for k, b in bets.items() if b["sport"] in C.HOLD_SPORTS]
+    if held:
+        for k in held:
+            bets.pop(k)
+        log("removed bets from held sports:", held)
+    if False and not state.get("realigned_v2"):   # retired: the record is live-only now           # one time (v2 also covers games already under way): first-run bets -> real lock times
+        for sp in C.ORDER:
+            r = B.realign(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp])
+            if any(r.values()):
+                log(sp, "realigned:", r)
+        B.INTRA_RESET = now.strftime("%Y-%m-%d")
+        state["realigned_v2"] = now.isoformat(timespec="minutes")
+    if not state.get("week_rebuilt_v2"):         # one time: this week's games (Mon Nov 30 on) whose lock times came before Cukey went live
+        live_from = parse_t(state.get("fresh_start_v1") or now.isoformat(timespec="minutes"))
+        for k in [k for k, b in bets.items() if b.get("rebuilt")]:     # replace any earlier rebuild (it used today's ratings)
+            bets.pop(k)
+            checked.pop(k, None)
+        for sp in C.ORDER:
+            try:
+                made = B.rebuild_week(bets, checked, allg[sp], sp, models.get(sp) or {}, "2026-11-30", live_from, oinfo[sp])
+                if made:
+                    log(sp, "rebuilt this week's bets:", made)
+            except Exception:
+                traceback.print_exc()
+        B.INTRA_RESET = now.strftime("%Y-%m-%d")
+        state["week_rebuilt_v2"] = state["week_rebuilt_v1"] = state["today_rebuilt_v1"] = now.isoformat(timespec="minutes")
+    before_keys = set(bets)
+    locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp], skips) for sp in C.ORDER)
+    dropped = B.dedupe(bets, models)
+    if dropped:
+        log("same-team spread/ML pairs: dropped", dropped)
+    from . import notify
+    new_ck = [b for k, b in bets.items() if k not in before_keys]   # no push for Cukey itself: Bet Slip sends the alerts
+    B.update(bets, by_id, now)
+    B.update(skips, by_id, now)                 # skipped bets are graded too: were the skips right?
+    B.save_skips(skips)
+    clv_today = B.record_intraday(bets, now)
+    B.save_all(bets, checked)
+    log(f"bets: {locked} locked this run, {len(bets)} total")
+
+    if state.get("exported") != today and now.hour >= C.EXPORT_HOUR:
+        export.export(store, ratings)
+        state["exported"] = today
+        log("exports written")
+
+    site.build(now, allg, ratings, {sp: m for sp, m in models.items()}, history, sig, report, bets, clv_today, fairs, tables, oinfo, skips)
+
+    try:                                         # Bet Slip (NCAAB spreads & totals): its own model, bets and page data
+        from . import slip
+        nb = slip.run(store, now, allg.get("ncaab"), cukey=dict(bets=bets, models=models, history=history, oinfo=oinfo,
+                                                                games={"nhl": allg.get("nhl") or []}, tables=tables))
+        nb = list(nb) + [b for b in new_ck if (b["sport"], b["mkt"]) in slip.FROM_CUKEY]   # + Cukey models Bet Slip carries (NHL totals)
+        notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} Play{'s' if n != 1 else ''}")
+        log("bet slip:", len(nb), "new bets")
+    except Exception:
+        traceback.print_exc()
+    state["last_run"] = now.isoformat(timespec="minutes")
+    save(STATE, state, compact=False)
 
 
-def bets_locked(new_bets, name="Cukey", page=PAGE):
-    topic = os.environ.get("NTFY_TOPIC", "").strip()
-    if not topic or not new_bets:
-        return False
-    body = "\n".join(_line(b) for b in sorted(new_bets, key=lambda b: (b["start"], b["game"])))
-    n = len(new_bets)
-    req = urllib.request.Request(f"https://ntfy.sh/{topic}", data=body.encode("utf-8"), method="POST",
-                                 headers={"Title": f"{name}: {n} bet{'s' if n != 1 else ''} locked", "Tags": "cucumber",
-                                          "Priority": "high", "Click": page})
-    try:
-        urllib.request.urlopen(req, timeout=15)
-        return True
-    except Exception as e:
-        print("notify failed:", e)
-        return False
+if __name__ == "__main__":
+    main(sys.argv[1:])
