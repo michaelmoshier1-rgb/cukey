@@ -147,6 +147,14 @@ def main(argv=None):
         log("exports written")
 
     site.build(now, allg, ratings, {sp: m for sp, m in models.items()}, history, sig, report, bets, clv_today, fairs, tables, oinfo, skips)
+
+    try:                                         # Bet Slip (NCAAB spreads & totals): its own model, bets and page data
+        from . import slip
+        nb = slip.run(store, now, allg.get("ncaab"))
+        notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE)
+        log("bet slip:", len(nb), "new bets")
+    except Exception:
+        traceback.print_exc()
     state["last_run"] = now.isoformat(timespec="minutes")
     save(STATE, state, compact=False)
 
