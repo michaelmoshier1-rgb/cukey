@@ -16,7 +16,8 @@ from functools import lru_cache
 from . import config as C
 from .util import parse_t
 
-BASE_SPW = {"atp": 0.64, "wta": 0.56}      # average share of serve points won on each tour
+BASE_SPW = {"atp": 0.64, "wta": 0.56, "atpc": 0.64, "wtac": 0.56}      # average share of serve points won on each tour
+TOUR_OF = {"atpc": "atp", "wtac": "wta"}     # Challenger / WTA 125 players also play the tour: their tour results count too
 GAMES_TO_POINTS = 0.36                       # games-won share edge -> points-won share edge (typical ratio)
 W_POINT = 0.7
 
@@ -117,6 +118,29 @@ def history(sport):
         return []
 
 
+def tour_rows(sport, since):
+    """Challenger / WTA 125 ratings also learn from the same players' tour-level matches Cukey stores (ATP / WTA),
+    each counted 3 hours after its start (when it would be finished)."""
+    tour = TOUR_OF.get(sport)
+    if not tour:
+        return []
+    from datetime import timedelta
+    from .store import Store
+    out = []
+    for g in Store().all(tour):
+        r = g.get("result") or {}
+        if r.get("hs") is None or g["start"] < since:
+            continue
+        hw = r["hs"] > r["as"]
+        w, l = (g["home"], g["away"]) if hw else (g["away"], g["home"])
+        pw, gw = g.get("points_won"), g.get("games_won")
+        row = dict(d=g["start"][:10], w=w.get("name") or w.get("short"), l=l.get("name") or l.get("short"), surface=None,
+                   pw=(pw[0] if hw else pw[1]) if pw else None, pl=(pw[1] if hw else pw[0]) if pw else None,
+                   gw=(gw[0] if hw else gw[1]) if gw else None, gl=(gw[1] if hw else gw[0]) if gw else None)
+        out.append((( parse_t(g["start"]) + timedelta(hours=3)).isoformat(timespec="minutes"), row))
+    return out
+
+
 def _k(n, lo):
     return max(lo, 2.0 / (n + 4))
 
@@ -136,6 +160,7 @@ def build(games, sport, with_table=False, known_before=None):
     pre = {}
     first = min((g["start"] for g in games), default="9999")
     items = [("h", h["d"] + "T12:00-05:00", h) for h in history(sport) if h["d"] < first[:10]]
+    items += [("h", t, h) for t, h in tour_rows(sport, first)]
     items += [("g", g["start"], g) for g in games]
     items.sort(key=lambda x: x[1])
     for kind, start, x in items:
