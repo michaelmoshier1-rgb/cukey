@@ -5,7 +5,8 @@ For every game in each Bet Slip market (NCAAB spreads and totals, NHL totals, AT
      the side, and how far our number is from that line (points; moneylines: the predicted move in win-% points)
   2. at the close we measure how far the line moved toward that side (points; moneylines in win-% points)
      and the CLV a bet at the open would have had
-Only games whose first line we saw after tracking began (data/slip/agree.json "from"): nothing from the past.
+Only games whose first line we saw after tracking began (data/slip/agree.json "from"), plus every game on the day
+tracking began (DAY0, filled in even if it had already finished: its opener vs its close, with the model as it stood).
 Each market's strength:
   trust     how much of our edge the market moves to (the fitted share of our gap / predicted move that the line
             actually travels toward us, less one standard error, 0-100%): how much weight our number deserves
@@ -30,16 +31,25 @@ GAP_BANDS = {"spread": [(0, 2, "0-2 pts"), (2, 4, "2-4 pts"), (4, 5, "4-5 pts"),
 EXP_BANDS = [(None, 0.0, "Below 0%"), (0.0, C.EDGE_MIN_EXP_CLV, f"0-{C.EDGE_MIN_EXP_CLV * 100:g}%"), (C.EDGE_MIN_EXP_CLV, None, f"{C.EDGE_MIN_EXP_CLV * 100:g}%+ (bet zone)")]
 
 
+FROM = "2026-12-07T00:00-05:00"    # tracking began: every opener we've seen since the start of Dec 7
+DAY0 = "2026-12-07"                # ... and every game played that day, finished or not
+
+
 def start(now):
     a = load(P, {})
-    a.setdefault("from", now.isoformat(timespec="minutes"))
+    a.setdefault("from", FROM)
+    a.setdefault("day0", DAY0)
     a.setdefault("calls", {})
     return a
 
 
 def _new(a, sp, g):
     s = (g.get("snaps") or [None])[0]
-    return bool(s) and g.get("state") == "pre" and s[0] >= a["from"]
+    if not s:
+        return False
+    if g["start"][:10] == a.get("day0"):
+        return True
+    return g.get("state") == "pre" and s[0] >= a["from"]
 
 
 def _put(a, sp, g, mk, side, edge, cur, extra=None):
