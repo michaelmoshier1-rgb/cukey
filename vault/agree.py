@@ -30,8 +30,8 @@ VERSION = 2      # v2: NHL totals measured in win-% (price included), not goals
 P = os.path.join(C.DATA, "slip", "agree.json")
 # bands of how strong the call was: NCAAB by our gap to the opening line (points; the last band is where we bet),
 # Cukey's markets by the expected CLV it gave the opening line (the last band clears the bet bar)
-GAP_BANDS = {"spread": [(0, 2, "0-2 pts"), (2, 4, "2-4 pts"), (4, 5, "4-5 pts"), (5, None, "5+ pts (bet zone)")],
-             "total": [(0, 2, "0-2 pts"), (2, 4, "2-4 pts"), (4, 6, "4-6 pts"), (6, None, "6+ pts (bet zone)")]}
+GAP_BANDS = {"spread": [(0, 2, "0-2 pts"), (2, 3.5, "2-3.5 pts"), (3.5, 5, "3.5-5 pts (bet zone)"), (5, None, "5+ pts (bet zone)")],
+             "total": [(0, 2, "0-2 pts"), (2, 4, "2-4 pts"), (4, 5, "4-5 pts"), (5, 6.5, "5-6.5 pts (bet zone)"), (6.5, None, "6.5+ pts (bet zone)")]}
 EXP_BANDS = [(None, 0.0, "Below 0%"), (0.0, C.EDGE_MIN_EXP_CLV, f"0-{C.EDGE_MIN_EXP_CLV * 100:g}%"), (C.EDGE_MIN_EXP_CLV, None, f"{C.EDGE_MIN_EXP_CLV * 100:g}%+ (bet zone)")]
 
 
