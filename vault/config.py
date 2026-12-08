@@ -93,7 +93,7 @@ EDGE_MIN_EXP_CLV = 0.0025     # expected CLV after vig needed to lock a Cukey ma
 NO_LOCK_HOURS = (0, 8)        # ET: nothing locks from midnight to 8am; any other time is fine
 TENNIS_CUTOFF_H = 2.0         # tennis: no locks inside 2h of Kalshi's scheduled start (real starts often run early)
 # Bet Slip markets bet live now, whatever their backtest says; their stats come only from the bets they lock
-ALWAYS_LIVE = {("nhl", "total"), ("atpc", "ml"), ("wtac", "ml")}
+ALWAYS_LIVE = {("nhl", "total")}   # Challenger and WTA 125 no longer forced live (Dec 8: no edge)
 MIN_ODDS_CLV = 0.0            # min odds shown on each play = the worst price that still keeps expected CLV >= 0
 
 # ---- tennis guards ----
