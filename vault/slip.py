@@ -37,7 +37,7 @@ PAGE = "https://michaelmoshier1-rgb.github.io/bet-slip/"
 
 UNIT = 1.0
 # a bet needs our number this far from the market (points) and both teams this many Division I games this season
-RULES = {"spread": dict(min_games=12, min_gap=5.0), "total": dict(min_games=8, min_gap=6.0)}
+RULES = {"spread": dict(min_games=12, min_gap=3.5), "total": dict(min_games=8, min_gap=5.0)}   # spreads 3.5 (was 5), totals 5 (was 6): the most total CLV in the walk-forward test
 RIDGE = 4.0
 MIN_TRAIN = 2000
 S_FEAT = [("hca", "Home court", "This home team's own home-court edge in points (0 at neutral sites)."),
@@ -732,13 +732,17 @@ HRS_BANDS = [(24, None, "24h+ before tip"), (12, 24, "12-24h before"), (6, 12, "
 
 
 def _toward(b):
-    """How far the close moved our way after we locked (points; moneylines in win-% points). None until closed."""
+    """How far the close moved our way after we locked (NCAAB points; NHL and moneylines in win-% points). None until closed."""
     if not b.get("close_final") or b.get("close") is None and b["mkt"] != "ml":
         return None
     if b["mkt"] == "ml":
         from .model import side_q
         g = b.get("_close_ml")
         return None if g is None else (side_q("ml", g, b["side"]) - side_q("ml", b["cur"], b["side"])) * 100
+    if b["sport"] != SP:                     # NHL totals: win-% with the price counted (o5.5 -130 -> o6.5 +160 is a small move)
+        from .model import side_q
+        be, q0 = am_prob(b["price"]), side_q(b["mkt"], b["cur"], b["side"])
+        return None if b.get("clv") is None or be is None or q0 is None else (b["clv"] + be - q0) * 100
     return (b["close"] - b["line"]) * (-1 if b["side"] in ("home", "under") else 1)
 
 
