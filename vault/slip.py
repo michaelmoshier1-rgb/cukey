@@ -37,7 +37,10 @@ PAGE = "https://michaelmoshier1-rgb.github.io/bet-slip/"
 
 UNIT = 1.0
 # a bet needs our number this far from the market (points) and both teams this many Division I games this season
-RULES = {"spread": dict(min_games=4, min_gap=3.5), "total": dict(min_games=6, min_gap=5.0)}   # spreads 3.5+ pts once both teams have 4+ games, totals 5+ pts at 6+ games: the most total CLV in the walk-forward test
+RULES = {"spread": dict(min_games=4, min_gap=3.5), "total": dict(min_games=6, min_gap=4.5)}   # spreads 3.5+ pts once both teams have 4+ games, totals 4.5+ pts (re-centered) at 6+ games: the most total CLV in the walk-forward test
+MAX_SPREAD_LINE = 20.0   # no spread bets on lines of 20+ pts: those big dogs lost CLV in 2024-25 and 2025-26
+TBIAS_DAYS = 30          # totals re-centered daily by our average gap to the opener over the last 30 days, so over/under leans
+TBIAS = {"v": 0.0}       # split evenly (89% overs before; the test: +1.65% CLV a bet vs +1.40%)
 RIDGE = 4.0
 MIN_TRAIN = 2000
 S_FEAT = [("hca", "Home court", "This home team's own home-court edge in points (0 at neutral sites)."),
@@ -53,7 +56,7 @@ T_FEAT = [("bias", "League scoring", "Baseline."),
           ("tempo", "Tempo", "Expected possessions.")]
 S_FEAT_M = S_FEAT + [("mkt", "Market rating", "Home minus away team strength, solved from this season's earlier closing spreads.")]
 T_FEAT_M = T_FEAT + [("mkt", "Market total", "League total plus both teams' scoring effects, solved from this season's earlier closing totals.")]
-MODEL_V = 2      # bump to force today's refit
+MODEL_V = 3      # bump to force today's refit
 
 # lock-time grid (minutes): after the line opens, and before tip
 OPEN_SLOTS = list(range(15, 24 * 60 + 1, 15))     # 15 min to 24 h after the estimated open (never at it)
@@ -103,8 +106,24 @@ def _fit(X, y, icpt=False):
 
 def fair(w, g, r, inj):
     if r.get("mkt") and "spread_m" in w:
-        return dict(margin=float(np.dot(w["spread_m"], xs_m(g, r, inj))), total=float(np.dot(w["total_m"], xt_m(g, r, inj))))
-    return dict(margin=float(np.dot(w["spread"], xs(g, r, inj))), total=float(np.dot(w["total"], xt(g, r, inj))))
+        return dict(margin=float(np.dot(w["spread_m"], xs_m(g, r, inj))), total=float(np.dot(w["total_m"], xt_m(g, r, inj))) - TBIAS["v"])
+    return dict(margin=float(np.dot(w["spread"], xs(g, r, inj))), total=float(np.dot(w["total"], xt(g, r, inj))) - TBIAS["v"])
+
+
+def total_bias(games, pre, w, now):
+    """Our average (fair total - opening total) over the last TBIAS_DAYS days: subtracted from every fair total."""
+    lo, hi = (now - timedelta(days=TBIAS_DAYS)).strftime("%Y-%m-%d"), now.strftime("%Y-%m-%d")
+    d = []
+    for g in games:
+        r = pre.get(g["id"])
+        if not r or not (lo <= g["start"][:10] < hi):
+            continue
+        o = cur_of(g["snaps"][0], "total") if g.get("snaps") else None
+        o = o or ((g.get("espn_open") or {}).get("total"))
+        if not o or o[0] is None:
+            continue
+        d.append(fair(w, g, r, [0, 0])["total"] - o[0])
+    return round(float(np.mean(d)), 2) if len(d) >= 50 else 0.0
 
 
 def _inj_pair(g, t_iso=None):
@@ -452,6 +471,8 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
             side, gap = pick(mk, fr, cur)
             if gap < RULES[mk]["min_gap"] or taken(bets, SP, g["id"], mk, side):
                 continue
+            if mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE:
+                continue
             k = bet_key(SP, g["id"], mk, side)
             if gap > MAX_GAP[mk]:
                 decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number: past the {MAX_GAP[mk]:g}-pt cap (likely news)")
@@ -471,6 +492,22 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
                            clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             made.append(bets[k])
     return made
+
+
+def replay_locks(games, pre, w, models, trate, bets, decided, start, now):
+    """Re-run every 15-minute scan from `start` to now with today's rules, using only the lines each scan would
+    have seen (snapshots up to that time). Bets it makes are stamped at that scan, at that scan's line."""
+    t = _floor15(start) + timedelta(minutes=15)
+    while t < now:
+        ts = t.isoformat(timespec="minutes")
+        view = []
+        for g in games:
+            sn = [x for x in (g.get("snaps") or []) if x[0] <= ts]
+            if sn and parse_t(g["start"]) > t:
+                view.append(dict(g, snaps=sn, state="pre"))
+        for b in lock_due(view, pre, w, models, trate, bets, decided, t):
+            b["replayed"] = True
+        t += timedelta(minutes=15)
 
 
 def grade(bets, by_id, now):
@@ -658,6 +695,11 @@ def run(store, now, games=None, cukey=None):
         mdl = dict(date=today, v=MODEL_V, w={k: [round(float(x), 5) for x in v] for k, v in w.items()}, sd=sd, models=models, meta=meta)
         save(P_MODEL, mdl)
     w = {k: np.array(v) for k, v in mdl["w"].items()}
+    if refit or "tbias" not in mdl:
+        TBIAS["v"] = 0.0
+        mdl["tbias"] = total_bias(games, pre, w, now)
+        save(P_MODEL, mdl)
+    TBIAS["v"] = mdl["tbias"]
     models = mdl["models"]
     opens = {mk: estimate_open(games, mk, now) for mk in ("spread", "total")}
     OPEN_EST.update({mk: o["off"] for mk, o in opens.items()})
@@ -689,6 +731,18 @@ def run(store, now, games=None, cukey=None):
     if not state.get("backfill_v1"):          # one time: Dec 1 up to the day Bet Slip went live, at opening lines
         last = (parse_t(state["live_from"]) - timedelta(days=1)).strftime("%Y-%m-%d")
         state["backfill_v1"] = dict(at=now.isoformat(timespec="minutes"), n=backfill(games, pre, bets, decided, BACKFILL_FROM, last), to=last)
+    if not state.get("rules_v2"):             # one time: the 20-pt spread cap and re-centered totals, applied back to the
+        gone = [k for k, b in bets.items() if b.get("sport") == SP]     # fresh start: NCAAB bets are rebuilt scan by scan
+        for k in gone:                                                  # as the new rules would have locked them (graded
+            bets.pop(k)                                                 # below like any other bet)
+        for k in [k for k in decided if k.startswith(SP + "|")]:
+            decided.pop(k)
+        replay_locks(games, pre, w, models, trate, bets, decided, parse_t(state["live_from"]), now)
+        p = os.path.join(P_INTRA, f"{today}.json")
+        if os.path.exists(p):
+            os.remove(p)
+        state["rules_v2"] = dict(at=now.isoformat(timespec="minutes"), removed=gone,
+                                 rebuilt=[k for k, b in bets.items() if b.get("sport") == SP])
     new = lock_due(games, pre, w, models, trate, bets, decided, now)
     set_edges(bets, models)
     by_id = {g["id"]: g for g in games}
@@ -763,7 +817,7 @@ def track_ncaab(a, games, pre, w):
             if k in a["calls"] or not cur or cur[1] is None or cur[2] is None:
                 continue
             side, gap = pick(mk, fr, cur)
-            AG._put(a, SP, g, mk, side, gap, cur, dict(fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1), elig=eligible(mk, r)))
+            AG._put(a, SP, g, mk, side, gap, cur, dict(fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1), elig=eligible(mk, r) and not (mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE)))
             n += 1
     return n
 
