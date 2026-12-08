@@ -3,7 +3,9 @@
 For every game in each Bet Slip market (NCAAB spreads and totals, NHL totals, ATP Challenger, WTA 125), bet or not:
   1. the first line we see (the open, snaps[0]) gets the model's call, made with what was known then:
      the side, and how far our number is from that line (points; moneylines: the predicted move in win-% points)
-  2. at the close we measure how far the line moved toward that side (points; moneylines in win-% points)
+  2. at the close we measure how far the line moved toward that side. NCAAB: points. NHL totals and moneylines:
+     win-% points, with the price counted - our side's no-vig chance at the opening number, restated from the close
+     (so o5.5 -130 going to o6.5 +160 counts only as the small move it really is, not a full goal)
      and the CLV a bet at the open would have had
 Only games whose first line we saw after tracking began (data/slip/agree.json "from"), plus every game on the day
 tracking began (DAY0, filled in even if it had already finished: its opener vs its close, with the model as it stood).
@@ -21,7 +23,9 @@ import numpy as np
 
 from . import config as C
 from .model import clv_of, cur_of, norm, predict_live, side_q
-from .util import load, ncdf, parse_t, save
+from .util import am_prob, load, ncdf, parse_t, save
+
+VERSION = 2      # v2: NHL totals measured in win-% (price included), not goals
 
 P = os.path.join(C.DATA, "slip", "agree.json")
 # bands of how strong the call was: NCAAB by our gap to the opening line (points; the last band is where we bet),
@@ -40,6 +44,10 @@ def start(now):
     a.setdefault("from", FROM)
     a.setdefault("day0", DAY0)
     a.setdefault("calls", {})
+    if a.get("v") != VERSION:              # re-track NHL totals in the new units (today's games are refilled)
+        for k in [k for k, c in a["calls"].items() if c["sport"] != "ncaab" and c["mkt"] != "ml"]:
+            a["calls"].pop(k)
+        a["v"] = VERSION
     return a
 
 
@@ -73,7 +81,13 @@ def track_cukey(a, sp, mk, games, model, ratings, fm):
         p = predict_live(dict(g, snaps=[s0], first_seen=s0[0]), sp, mk, model, (ratings or {}).get(g["id"]), parse_t(s0[0]), fm, cp="open")
         if not p:
             continue
-        _put(a, sp, g, mk, p["side"], abs(p["pred"]), p["cur"], dict(exp_clv=p["exp_clv"]))
+        edge = abs(p["pred"])
+        if mk != "ml":                      # predicted move as win-% points for our side (price included)
+            be, q0 = am_prob(p["price"]), side_q(mk, p["cur"], p["side"])
+            if p["exp_clv"] is None or be is None or q0 is None:
+                continue
+            edge = max(0.0, (p["exp_clv"] + be - q0) * 100)
+        _put(a, sp, g, mk, p["side"], edge, p["cur"], dict(exp_clv=p["exp_clv"]))
         n += 1
     return n
 
@@ -89,14 +103,19 @@ def grade(a, by_id):
         if not cl or cl[1] is None or cl[2] is None:
             continue
         op = c["open"]
-        if c["mkt"] == "ml":
+        cv = clv_of(c["mkt"], c["sport"], c["side"], op, cl)
+        if c["sport"] != "ncaab" and c["mkt"] != "ml":   # no-vig chance at the opening number: close (restated) vs open
+            be, q0 = am_prob(op[1] if c["side"] in ("home", "over") else op[2]), side_q(c["mkt"], op, c["side"])
+            if cv is None or be is None or q0 is None:
+                continue
+            tw = (cv + be - q0) * 100
+        elif c["mkt"] == "ml":
             q0, q1 = side_q("ml", op, c["side"]), side_q("ml", cl, c["side"])
             tw = None if q0 is None or q1 is None else (q1 - q0) * 100
         else:
             if cl[0] is None or op[0] is None:
                 continue
             tw = (cl[0] - op[0]) * (-1 if c["side"] in ("home", "under") else 1)
-        cv = clv_of(c["mkt"], c["sport"], c["side"], op, cl)
         c.update(close=cl, toward=round(tw, 3) if tw is not None else None, clv=round(cv, 4) if cv is not None else None)
 
 
@@ -152,7 +171,7 @@ def stats(a, sp, mk):
         if v:
             bands.append(dict(label=lab, **summ(v)))
     out["bands"] = bands
-    out["unit"] = "pts" if mk in ("spread", "total") else "win %"
+    out["unit"] = "pts" if sp == "ncaab" else "win %"
     daily, run, by_d = [], [], defaultdict(list)
     for c in cs:
         by_d[c["start"][:10]].append(c)
