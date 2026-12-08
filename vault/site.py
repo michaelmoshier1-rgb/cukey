@@ -132,3 +132,6 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
     out["planned"] = sorted(planned.values(), key=lambda e: e["slot"])
     out["locks"] = locks
     save(os.path.join(C.DOCS, "data.json"), out)
+    # every team's / player's Elo (not just the top 400 kept above), for SplashMikey's Elo tab and matchup rows
+    save(os.path.join(C.DOCS, "elo.json"), {sp: [[r.get("abbr") or "", r.get("name") or "", r.get("logo") or "", int(r["elo"]), r.get("games") or 0]
+                                                 for r in (tables.get(sp) or []) if r.get("elo") is not None] for sp in C.ORDER})
