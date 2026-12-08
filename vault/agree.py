@@ -31,7 +31,7 @@ P = os.path.join(C.DATA, "slip", "agree.json")
 # bands of how strong the call was: NCAAB by our gap to the opening line (points; the last band is where we bet),
 # Cukey's markets by the expected CLV it gave the opening line (the last band clears the bet bar)
 GAP_BANDS = {"spread": [(0, 2, "0-2 pts"), (2, 3.5, "2-3.5 pts"), (3.5, 5, "3.5-5 pts (bet zone)"), (5, None, "5+ pts (bet zone)")],
-             "total": [(0, 2, "0-2 pts"), (2, 4, "2-4 pts"), (4, 5, "4-5 pts"), (5, 6.5, "5-6.5 pts (bet zone)"), (6.5, None, "6.5+ pts (bet zone)")]}
+             "total": [(0, 2, "0-2 pts"), (2, 4, "2-4 pts"), (4, 4.5, "4-4.5 pts"), (4.5, 6.5, "4.5-6.5 pts (bet zone)"), (6.5, None, "6.5+ pts (bet zone)")]}
 EXP_BANDS = [(None, 0.0, "Below 0%"), (0.0, C.EDGE_MIN_EXP_CLV, f"0-{C.EDGE_MIN_EXP_CLV * 100:g}%"), (C.EDGE_MIN_EXP_CLV, None, f"{C.EDGE_MIN_EXP_CLV * 100:g}%+ (bet zone)")]
 
 
@@ -130,7 +130,7 @@ def _band_of(sp, mk, c):
     if sp == "ncaab":
         lab = next((lab for lo, hi, lab in GAP_BANDS[mk] if lo <= c["edge"] < (hi or 1e9)), None)
         if lab and "bet zone" in lab and c.get("elig") is False:
-            return "Too few games"         # far enough from the line, but a team hasn't played enough to bet
+            return "Not bettable"         # far enough from the line, but not a game we bet (too few games, or a 20+ pt spread)
         return lab
     e = c.get("exp_clv")
     if e is None:
@@ -168,7 +168,7 @@ def stats(a, sp, mk):
     out = summ(cs)
     out["pending"] = pending
     bands = []
-    labs = [lab for _, _, lab in (GAP_BANDS[mk] if sp == "ncaab" else EXP_BANDS)] + (["Too few games"] if sp == "ncaab" else [])
+    labs = [lab for _, _, lab in (GAP_BANDS[mk] if sp == "ncaab" else EXP_BANDS)] + (["Not bettable"] if sp == "ncaab" else [])
     for lab in labs:
         v = [c for c in cs if _band_of(sp, mk, c) == lab]
         if v:
