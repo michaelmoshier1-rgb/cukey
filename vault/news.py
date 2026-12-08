@@ -14,7 +14,7 @@ from .util import parse_t
 
 STATUS_W = [("out", 1.0), ("suspend", 1.0), ("injured reserve", 1.0), ("ir", 1.0), ("doubt", 0.75), ("question", 0.35),
             ("day-to-day", 0.3), ("day to day", 0.3), ("gtd", 0.35), ("probable", 0.05)]
-FULL_MIN = {"nba": 36.0, "ncaab": 32.0}
+FULL_MIN = {"nba": 36.0, "ncaab": 32.0, "ncaaw": 32.0}
 FB_POS = {"QB": 0.0, "RB": 0.12, "WR": 0.15, "TE": 0.1, "OT": 0.08, "T": 0.08, "G": 0.06, "C": 0.08, "OL": 0.07,
           "DE": 0.08, "DT": 0.07, "LB": 0.07, "CB": 0.1, "S": 0.07, "EDGE": 0.09, "K": 0.03, "P": 0.01}
 
@@ -39,7 +39,7 @@ def team_values(games, sport):
     out = {}
     for tid, bs in hist.items():
         v, key = {}, None
-        if sport in ("nba", "ncaab"):
+        if sport in ("nba", "ncaab", "ncaaw"):
             recent = bs[:10]
             tot = {}
             for b in recent:
