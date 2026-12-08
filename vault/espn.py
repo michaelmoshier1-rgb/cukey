@@ -238,7 +238,7 @@ def parse_box(sport, sm):
             continue
         st = {str(s.get("name") or ""): s.get("displayValue") for s in t.get("statistics") or []}
         d = {}
-        if sport in ("nba", "ncaab"):
+        if sport in ("nba", "ncaab", "ncaaw"):
             fga = fta = None
             for k, v in st.items():
                 kl = k.lower()
@@ -279,7 +279,7 @@ def parse_box(sport, sm):
                 if not aid:
                     continue
                 vals = dict(zip(keys, a.get("stats") or []))
-                if sport in ("nba", "ncaab"):
+                if sport in ("nba", "ncaab", "ncaaw"):
                     m = _mins(vals.get("minutes") or vals.get("MIN"))
                     pl[aid] = round(m, 1) if m else 0.0
                 elif sport in ("nfl", "ncaaf"):
