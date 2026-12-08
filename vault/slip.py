@@ -632,7 +632,7 @@ def backfill(games, pre, bets, decided, first_day, last_day):
 
 
 # ---------------- models pulled in from Cukey (bets, lock times and stats exactly as Cukey runs them) ----------------
-FROM_CUKEY = [("nhl", "total"), ("atpc", "ml"), ("wtac", "ml")]   # NHL totals, ATP Challenger, WTA 125
+FROM_CUKEY = [("nhl", "total")]   # NHL totals (Challenger and WTA 125 removed Dec 8: no edge)
 
 
 def extra_bets(cukey):
@@ -749,6 +749,8 @@ def run(store, now, games=None, cukey=None):
     grade(bets, by_id, now)
     xb = {k: b for k, b in extra_bets(cukey).items() if (b.get("locked_at") or "") >= state["live_from"]}   # Cukey bets from the reset on
     agree = AG.start(now)                     # market agreement on every game, bet or not
+    for k in [k for k, c in agree["calls"].items() if (c["sport"], c["mkt"]) not in LIVE_GROUPS]:
+        agree["calls"].pop(k)                 # markets no longer on Bet Slip (Challenger, WTA 125)
     track_ncaab(agree, games, pre, w)
     cg = (cukey or {}).get("games") or {}
     for sp_, mk_ in FROM_CUKEY:
