@@ -37,7 +37,7 @@ PAGE = "https://michaelmoshier1-rgb.github.io/bet-slip/"
 
 UNIT = 1.0
 # a bet needs our number this far from the market (points) and both teams this many Division I games this season
-RULES = {"spread": dict(min_games=12, min_gap=3.5), "total": dict(min_games=8, min_gap=5.0)}   # spreads 3.5 (was 5), totals 5 (was 6): the most total CLV in the walk-forward test
+RULES = {"spread": dict(min_games=4, min_gap=3.5), "total": dict(min_games=6, min_gap=5.0)}   # spreads 3.5+ pts once both teams have 4+ games, totals 5+ pts at 6+ games: the most total CLV in the walk-forward test
 RIDGE = 4.0
 MIN_TRAIN = 2000
 S_FEAT = [("hca", "Home court", "This home team's own home-court edge in points (0 at neutral sites)."),
@@ -763,7 +763,7 @@ def track_ncaab(a, games, pre, w):
             if k in a["calls"] or not cur or cur[1] is None or cur[2] is None:
                 continue
             side, gap = pick(mk, fr, cur)
-            AG._put(a, SP, g, mk, side, gap, cur, dict(fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1)))
+            AG._put(a, SP, g, mk, side, gap, cur, dict(fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1), elig=eligible(mk, r)))
             n += 1
     return n
 
