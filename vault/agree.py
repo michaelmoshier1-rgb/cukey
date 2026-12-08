@@ -128,7 +128,10 @@ def prune(a, now):
 
 def _band_of(sp, mk, c):
     if sp == "ncaab":
-        return next((lab for lo, hi, lab in GAP_BANDS[mk] if lo <= c["edge"] < (hi or 1e9)), None)
+        lab = next((lab for lo, hi, lab in GAP_BANDS[mk] if lo <= c["edge"] < (hi or 1e9)), None)
+        if lab and "bet zone" in lab and c.get("elig") is False:
+            return "Too few games"         # far enough from the line, but a team hasn't played enough to bet
+        return lab
     e = c.get("exp_clv")
     if e is None:
         return None
@@ -165,7 +168,7 @@ def stats(a, sp, mk):
     out = summ(cs)
     out["pending"] = pending
     bands = []
-    labs = [lab for _, _, lab in (GAP_BANDS[mk] if sp == "ncaab" else EXP_BANDS)]
+    labs = [lab for _, _, lab in (GAP_BANDS[mk] if sp == "ncaab" else EXP_BANDS)] + (["Too few games"] if sp == "ncaab" else [])
     for lab in labs:
         v = [c for c in cs if _band_of(sp, mk, c) == lab]
         if v:
