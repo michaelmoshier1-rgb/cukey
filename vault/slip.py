@@ -9,6 +9,8 @@ Every run (15 min):
      use a second fit on our ratings alone
   3. lock: every 15-minute scan outside midnight-8am ET. The moment our number is far enough from DraftKings'
      (and both teams have played enough), the bet locks at the line on the board: 1 unit. One bet per side of a line.
+     Adaptive (vault/adapt.py): once the market-agreement record has enough games behind it, the minimum gap, the
+     weight of each part of our number, and the bet size (by expected CLV) adjust to it. Until then: exactly as set.
   4. lock time: until the data says otherwise, the open (first line we see, usually the night before). Every
      finished game is replayed at every 15-minute point from the open to tip - "would we have bet here, and what
      CLV would it have got?" - and once one point is proven better than the open, that's the new lock time.
@@ -23,7 +25,7 @@ from datetime import date, timedelta
 
 import numpy as np
 
-from . import agree as AG, config as C, news, slip_market as SM, slip_ratings as SR
+from . import adapt as AD, agree as AG, config as C, news, slip_market as SM, slip_ratings as SR
 from .model import clv_of, clv_ev, cur_of, norm
 from .util import am_dec, am_prob, load, ncdf, parse_t, save
 
@@ -104,10 +106,30 @@ def _fit(X, y, icpt=False):
     return np.linalg.solve(X.T @ X + L, X.T @ y)
 
 
-def fair(w, g, r, inj):
+ADAPT = {"on": False, "spread": None, "total": None, "min_gap": {}, "max_gap": {}, "stake": {}}   # set each run by adapt.compute
+
+
+def fair(w, g, r, inj, adj=True):
+    """Our fair home margin and total. adj: apply the adaptive weight multipliers (live only; never in the walk-forward test)."""
     if r.get("mkt") and "spread_m" in w:
-        return dict(margin=float(np.dot(w["spread_m"], xs_m(g, r, inj))), total=float(np.dot(w["total_m"], xt_m(g, r, inj))) - TBIAS["v"])
+        ws, wt = w["spread_m"], w["total_m"]
+        if adj and ADAPT["on"]:
+            ws = ws * np.array(ADAPT["spread"]) if ADAPT.get("spread") else ws
+            wt = wt * np.array(ADAPT["total"]) if ADAPT.get("total") else wt
+        return dict(margin=float(np.dot(ws, xs_m(g, r, inj))), total=float(np.dot(wt, xt_m(g, r, inj))) - TBIAS["v"])
     return dict(margin=float(np.dot(w["spread"], xs(g, r, inj))), total=float(np.dot(w["total"], xt(g, r, inj))) - TBIAS["v"])
+
+
+def parts(w, g, r, inj):
+    """Each part's contribution to our number (raw weights, market-rating fit only): what adapt.py checks the line against."""
+    if not (r.get("mkt") and "spread_m" in w):
+        return None
+    return dict(spread=[round(float(a * b), 3) for a, b in zip(w["spread_m"], xs_m(g, r, inj))],
+                total=[round(float(a * b), 3) for a, b in zip(w["total_m"], xt_m(g, r, inj))])
+
+
+def min_gap(mk):
+    return ADAPT["min_gap"].get(mk, RULES[mk]["min_gap"])
 
 
 def total_bias(games, pre, w, now):
@@ -176,7 +198,7 @@ def backtest(games, pre):
             for x in weeks[wk]:
                 g, r = x["g"], x["r"]
                 o, c = g.get("espn_open") or {}, g.get("close") or {}
-                fr = fair(w, g, r, [0.0, 0.0])          # injuries aren't known at the open
+                fr = fair(w, g, r, [0.0, 0.0], adj=False)   # injuries aren't known at the open
                 for mk in ("spread", "total"):
                     if not eligible(mk, r) or not o.get(mk) or not c.get(mk) or o[mk][0] is None or c[mk][0] is None:
                         continue
@@ -438,7 +460,7 @@ def cushion(mk, gap):
     """Min odds for an NCAAB bet: the points we have beyond the minimum gap, turned into win-% (a point is worth about
     0.4/SD near a coin flip). The worst price you can take = the locked price's break-even + this cushion."""
     sd = C.SPORTS[SP]["sd"] if mk == "spread" else C.SPORTS[SP]["sd_tot"]
-    return round(max(0.0, gap - RULES[mk]["min_gap"]) * 0.3989 / sd, 4)
+    return round(max(0.0, gap - min_gap(mk)) * 0.3989 / sd, 4)
 
 
 # "too good to be true": a gap this big usually means news we can't see (a scratch, a suspension): skip it
@@ -469,13 +491,15 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
                 continue
             fr = fair(w, g, r, _inj_pair(g))
             side, gap = pick(mk, fr, cur)
-            if gap < RULES[mk]["min_gap"] or taken(bets, SP, g["id"], mk, side):
+            if gap < min_gap(mk) or taken(bets, SP, g["id"], mk, side):
                 continue
             if mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE:
                 continue
             k = bet_key(SP, g["id"], mk, side)
-            if gap > MAX_GAP[mk]:
-                decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number: past the {MAX_GAP[mk]:g}-pt cap (likely news)")
+            cap = ADAPT["max_gap"].get(mk, MAX_GAP[mk])
+            if gap > cap:
+                decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number: past the {cap:g}-pt cap" +
+                                  (" (likely news)" if cap == MAX_GAP[mk] else " (that gap band's lines move away from us)"))
                 continue
             if steam(g, SP, mk, now):
                 continue                            # line just jumped with no injury news: look again next run
@@ -488,7 +512,8 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
                            fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1),
                            edge=round(ex, 4), min_clv=MIN_CLV, start=g["start"], date=tip.strftime("%Y-%m-%d"),
                            game=f"{g['away']['abbr']} @ {g['home']['abbr']}", away=g["away"]["abbr"], home=g["home"]["abbr"],
-                           away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"), tv=g.get("tv"), units=UNIT,
+                           away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"), tv=g.get("tv"),
+                           units=AD.units_for(ADAPT["stake"].get(mk), gap) * UNIT,
                            clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             made.append(bets[k])
     return made
@@ -743,12 +768,20 @@ def run(store, now, games=None, cukey=None):
             os.remove(p)
         state["rules_v2"] = dict(at=now.isoformat(timespec="minutes"), removed=gone,
                                  rebuilt=[k for k, b in bets.items() if b.get("sport") == SP])
+    agree = AG.start(now)                     # market agreement on every game, bet or not
+    names = {"spread": [(k, n) for k, n, _ in S_FEAT_M], "total": [(k, n) for k, n, _ in T_FEAT_M]}
+    adp = AD.compute(agree, models, RULES, MAX_GAP, names, now)
+    ADAPT.update(on=True, min_gap={mk: adp[mk]["min_gap"] for mk in ("spread", "total")},
+                 max_gap={mk: adp[mk]["max_gap"] for mk in ("spread", "total")},
+                 stake={mk: adp[mk]["stake"] for mk in ("spread", "total")},
+                 spread=adp["spread"]["cur"]["mults"] if adp["spread"]["features"]["active"] else None,
+                 total=adp["total"]["cur"]["mults"] if adp["total"]["features"]["active"] else None)
+    state["adapt"] = adp
     new = lock_due(games, pre, w, models, trate, bets, decided, now)
     set_edges(bets, models)
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
     xb = {k: b for k, b in extra_bets(cukey).items() if (b.get("locked_at") or "") >= state["live_from"]}   # Cukey bets from the reset on
-    agree = AG.start(now)                     # market agreement on every game, bet or not
     for k in [k for k, c in agree["calls"].items() if (c["sport"], c["mkt"]) not in LIVE_GROUPS]:
         agree["calls"].pop(k)                 # markets no longer on Bet Slip (Challenger, WTA 125)
     track_ncaab(agree, games, pre, w)
@@ -813,13 +846,16 @@ def track_ncaab(a, games, pre, w):
             continue
         s0 = g["snaps"][0]
         fr = fair(w, g, r, _inj_pair(g, s0[0]))
+        pt = parts(w, g, r, _inj_pair(g, s0[0]))
         for mk in ("spread", "total"):
             k = f"{SP}|{g['id']}|{mk}"
             cur = cur_of(s0, mk)
             if k in a["calls"] or not cur or cur[1] is None or cur[2] is None:
                 continue
             side, gap = pick(mk, fr, cur)
-            AG._put(a, SP, g, mk, side, gap, cur, dict(fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1), elig=eligible(mk, r) and not (mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE)))
+            AG._put(a, SP, g, mk, side, gap, cur, dict(fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1),
+                                                       elig=eligible(mk, r) and not (mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE),
+                                                       xc=pt[mk] if pt else None))
             n += 1
     return n
 
@@ -910,6 +946,11 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
         by_id.update({(sp_, g["id"]): g for g in gs_ or []})
     lm, lh = live_models(allb, by_id, now, agree)
     models, hist = lm.get(SP, {}), lh
+    adp = state.get("adapt") or {}
+    for mk in ("spread", "total"):
+        if mk in models and mk in adp:
+            models[mk]["adapt"] = dict(adp[mk], log=[x for x in adp.get("log", []) if x["mkt"] == mk][-10:])
+            models[mk]["rule_text"] = f"{adp[mk]['min_gap']:g}+ pts from our number"
     xm = {sp_: lm.get(sp_, {}) for sp_ in xm} if xm else {sp_: v for sp_, v in lm.items() if sp_ != SP}
     xh = []
     pl = planned(games, pre, trate, bets, decided, now)
