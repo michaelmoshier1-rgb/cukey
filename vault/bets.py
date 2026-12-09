@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from . import config as C, opens as OP
 from .model import clv_ev, clv_of, cur_of, norm, predict_at, predict_live, side_q, threshold
-from .util import am_dec, load, parse_t, save
+from .util import am_dec, am_prob, load, parse_t, save
 
 PATH = os.path.join(C.DATA, "bets.json")
 CHECKED = os.path.join(C.DATA, "bets_checked.json")
@@ -152,9 +152,39 @@ def bet_key(sport, gid, mk, side):
     return f"{sport}|{gid}|{mk}|{side}"
 
 
+def opener(g, mk):
+    """The opening line: ESPN's (DraftKings') opener when it has one, else the first line Cukey saw for this game."""
+    o = norm(mk, (g.get("espn_open") or {}).get(mk))
+    if o and o[1] is not None and o[2] is not None:
+        return o
+    for s in g.get("snaps") or []:
+        o = cur_of(s, mk)
+        if o and o[1] is not None and o[2] is not None:
+            return norm(mk, o)
+    return None
+
+
+def off_opener(g, mk, side, cur):
+    """None if `cur` is still the opening line for `side` (same number, price no more than OPEN_PRICE_TOL worse in
+    win probability); else why not. Bets lock only on openers: the tested edge is at the open, and a line that has
+    moved away from our number since has sharp money against it."""
+    o, cur = opener(g, mk), norm(mk, cur)
+    if not o or not cur:
+        return "no opening line on record"
+    a = side in ("home", "over")
+    if mk != "ml" and o[0] != cur[0]:
+        return f"line moved off the opener ({o[0]:+g} -> {cur[0]:+g})" if mk == "spread" else f"line moved off the opener ({o[0]:g} -> {cur[0]:g})"
+    po, pc = am_prob(o[1] if a else o[2]), am_prob(cur[1] if a else cur[2])
+    if po is None or pc is None:
+        return "no price"
+    if pc - po > C.OPEN_PRICE_TOL:
+        return f"price moved off the opener ({o[1] if a else o[2]:+g} -> {cur[1] if a else cur[2]:+g})"
+    return None
+
+
 def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=None, skips=None):
-    """Every 15-minute scan (outside midnight-8am ET): any game whose line gives a proven market an expected CLV of
-    EDGE_MIN_EXP_CLV or more locks right then, at the line on the board. Guards still apply: a line that just jumped
+    """Every 15-minute scan (outside midnight-8am ET): any game still on its OPENING line (same number, price within
+    OPEN_PRICE_TOL) whose line gives a proven market an expected CLV of EDGE_MIN_EXP_CLV or more locks right then. Guards still apply: a line that just jumped
     with no injury news we can see waits a run, gaps past a market's measured cap or the hard ceiling are skipped,
     tennis never bets under 20% or inside 2h of the scheduled start. One bet per side of a line, ever; both sides of
     the same line only if each clears the bar at its own time. A team's spread and moneyline are never both held."""
@@ -185,7 +215,7 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
                 continue
             if taken(bets, sport, g["id"], mk, p["side"], since[mk]):
                 continue                            # this side of this line is already bet
-            why = guard(sport, mk, md, p)
+            why = guard(sport, mk, md, p) or off_opener(g, mk, p["side"], p["cur"])
             if why:
                 _skip(skips, bet_key(sport, g["id"], mk, p["side"]), sport, g, mk, p, why, now)
                 continue
