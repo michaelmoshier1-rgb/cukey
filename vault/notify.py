@@ -27,7 +27,9 @@ def _line(b):
         what = f"{b['home'] if b['side'] == 'home' else b['away']} {'+' if ln > 0 else ''}{ln:g}"
     be = am_prob(b["price"])
     worst = _am(be + b["edge"] - b.get("min_clv", C.SIGNAL_MIN_EXP_CLV)) if be is not None and b.get("edge") is not None else None
-    return f"{C.SPORTS[b['sport']]['label']} {b['game']}: {what} {_odds(b['price'])}" + (f" (min {_odds(worst)})" if worst is not None else "")
+    u = b.get("units") or 1
+    return (f"{C.SPORTS[b['sport']]['label']} {b['game']}: {what} {_odds(b['price'])}" + (f" (min {_odds(worst)})" if worst is not None else "")
+            + f" · {u:g}u")                                    # stake: 1u until Bet Slip's sizing is proven, then 0.5-2.5u
 
 
 def bets_locked(new_bets, name="Cukey", page=PAGE, title=None):
