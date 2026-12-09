@@ -109,6 +109,8 @@ EARLY_LOCK_MIN_CALLS = 300
 STRICT_SPORTS = {"atpc", "wtac"}
 STRICT_MIN_CALLS = 300
 UNIT = 1.0
+OPEN_PRICE_TOL = 0.02         # a bet locks only on the opening line: same number, and our side's price no more than
+                              # this much worse in win probability (about 10 cents near even) than it opened at
 DAY_RESET_HOUR = 4            # before 4am ET the page still shows yesterday's betting day                # walk-forward test window (days)
 RETRAIN_HOUR = 5              # retrain once a day, first run after 5am ET
 EXPORT_HOUR = 5
