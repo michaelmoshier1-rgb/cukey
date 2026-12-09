@@ -144,6 +144,18 @@ def main(argv=None):
                 traceback.print_exc()
         B.INTRA_RESET = now.strftime("%Y-%m-%d")
         state["week_rebuilt_v2"] = state["week_rebuilt_v1"] = state["today_rebuilt_v1"] = now.isoformat(timespec="minutes")
+    if not state.get("openers_v1"):             # one time: openers only, applied back to Cukey's bets already locked
+        gone = []                                # (NHL totals): bets locked after their line moved off the opener are removed
+        for sp in C.ORDER:
+            gid = {g["id"]: g for g in allg.get(sp) or []}
+            for k, b in list(bets.items()):
+                g = gid.get(b["gid"]) if b["sport"] == sp else None
+                if g and B.off_opener(g, b["mkt"], b["side"], b.get("cur") or [b["line"], b["price"], b["price"]]):
+                    bets.pop(k)
+                    checked.pop(k, None)
+                    gone.append(k)
+        B.INTRA_RESET = now.strftime("%Y-%m-%d")
+        state["openers_v1"] = dict(at=now.isoformat(timespec="minutes"), removed=gone)
     before_keys = set(bets)
     locked = sum(B.lock_due(bets, checked, allg[sp], sp, models.get(sp) or {}, ratings[sp], now, fairs.get(sp), oinfo[sp], skips) for sp in C.ORDER)
     dropped = B.dedupe(bets, models)
