@@ -8,7 +8,8 @@ Every run (15 min):
      finished game; weekly walk-forward for the honest test). Games without market ratings yet (early season)
      use a second fit on our ratings alone
   3. lock: every 15-minute scan outside midnight-8am ET. The moment our number is far enough from DraftKings'
-     (and both teams have played enough), the bet locks at the line on the board: 1 unit. One bet per side of a line.
+     (and both teams have played enough), the bet locks at the line on the board: 1 unit. Openers only: the line
+     must still be its opener (same number, price within 2% win probability), or it never locks. One bet per side of a line.
      Adaptive (vault/adapt.py): once the market-agreement record has enough games behind it, the minimum gap, the
      weight of each part of our number, and the bet size (by expected CLV) adjust to it. Until then: exactly as set.
   4. lock time: until the data says otherwise, the open (first line we see, usually the night before). Every
@@ -469,10 +470,12 @@ MAX_GAP = {"spread": 12.0, "total": 15.0}
 
 def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
     """Every 15-minute scan outside midnight-8am ET: a game locks the moment our number is far enough from
-    DraftKings' (min_gap) and both teams have played enough. Guards: a line that just jumped with no injury news
+    DraftKings' (min_gap) and both teams have played enough, ONLY while the line is still its opener (same number,
+    our side's price within OPEN_PRICE_TOL of where it opened). A line that has moved never locks: the edge was
+    tested at the open, and a line that moved away from our number has sharp money against it. Guards: a line that just jumped with no injury news
     we can see waits a run; a gap past MAX_GAP is skipped (likely news). One bet per side of a line, ever; the other
     side can still lock later if the line crosses over and clears the bar on its own."""
-    from .bets import quiet, steam, taken, bet_key
+    from .bets import quiet, steam, taken, bet_key, off_opener
     made, stamp = [], now.isoformat(timespec="minutes")
     if quiet(now):
         return made
@@ -500,6 +503,10 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
             if gap > cap:
                 decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number: past the {cap:g}-pt cap" +
                                   (" (likely news)" if cap == MAX_GAP[mk] else " (that gap band's lines move away from us)"))
+                continue
+            why = off_opener(g, mk, side, cur)
+            if why:
+                decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number, but the {why}")
                 continue
             if steam(g, SP, mk, now):
                 continue                            # line just jumped with no injury news: look again next run
@@ -768,6 +775,17 @@ def run(store, now, games=None, cukey=None):
             os.remove(p)
         state["rules_v2"] = dict(at=now.isoformat(timespec="minutes"), removed=gone,
                                  rebuilt=[k for k, b in bets.items() if b.get("sport") == SP])
+    if not state.get("openers_v1"):           # one time: openers only, applied back to every NCAAB bet already locked.
+        from .bets import off_opener            # bets locked after their line moved off the opener are removed
+        gid = {g["id"]: g for g in games}
+        gone = [k for k, b in bets.items() if b.get("sport") == SP and gid.get(b["gid"])
+                and off_opener(gid[b["gid"]], b["mkt"], b["side"], b.get("cur") or [b["line"], b["price"], b["price"]])]
+        for k in gone:
+            bets.pop(k)
+        p = os.path.join(P_INTRA, f"{today}.json")                    # today's CLV line restarts without them
+        if os.path.exists(p):
+            os.remove(p)
+        state["openers_v1"] = dict(at=now.isoformat(timespec="minutes"), removed=gone)
     agree = AG.start(now)                     # market agreement on every game, bet or not
     names = {"spread": [(k, n) for k, n, _ in S_FEAT_M], "total": [(k, n) for k, n, _ in T_FEAT_M]}
     adp = AD.compute(agree, models, RULES, MAX_GAP, names, now)
