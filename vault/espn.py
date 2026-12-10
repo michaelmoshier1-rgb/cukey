@@ -301,11 +301,24 @@ def parse_box(sport, sm):
     return out
 
 
+def _athlete_id(a):
+    """ESPN's injury feed dropped athlete.id: fall back to the id in the player's links or headshot."""
+    if a.get("id"):
+        return str(a["id"])
+    import re
+    for l in a.get("links") or []:
+        m = re.search(r"/id/(\d+)", str(l.get("href") or ""))
+        if m:
+            return m.group(1)
+    m = re.search(r"/players/full/(\d+)\.png", str(dget(a, "headshot", "href") or ""))
+    return m.group(1) if m else ""
+
+
 def _inj_list(rows):
     out = []
     for r in rows or []:
         a = r.get("athlete") or {}
-        aid = str(a.get("id") or "")
+        aid = _athlete_id(a)
         st = str(r.get("status") or dget(r, "type", "description") or dget(r, "fantasyStatus", "description") or "").strip()
         if aid and st:
             out.append(dict(id=aid, name=a.get("displayName") or a.get("shortName") or "", pos=dget(a, "position", "abbreviation") or "", status=st))
