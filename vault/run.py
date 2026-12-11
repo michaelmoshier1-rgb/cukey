@@ -182,7 +182,7 @@ def main(argv=None):
         nb = slip.run(store, now, allg.get("ncaab"), cukey=dict(bets=bets, models=models, history=history, oinfo=oinfo,
                                                                 games={sp: allg.get(sp) or [] for sp, _ in slip.FROM_CUKEY}, tables=tables,
                                                                 ratings=ratings, fairs=fairs))
-        nb = list(nb) + [b for b in new_ck if (b["sport"], b["mkt"]) in slip.FROM_CUKEY]   # + Cukey models Bet Slip carries (NHL totals)
+        nb = list(nb) + [b for b in new_ck if (b["sport"], b["mkt"]) in slip.FROM_CUKEY and (b["sport"], b["mkt"]) in slip.LIVE]   # Cukey markets only if live (NHL totals: tracked, no alert)
         notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} Play{'s' if n != 1 else ''}")
         log("bet slip:", len(nb), "new bets")
     except Exception:
