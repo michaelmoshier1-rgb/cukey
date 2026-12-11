@@ -39,6 +39,16 @@ OUT = os.path.join(C.DOCS, "slip.json")
 PAGE = "https://michaelmoshier1-rgb.github.io/bet-slip/"
 
 UNIT = 1.0
+LIVE = {(SP, "spread")}   # the only market that locks real bets. Every other market is tracked: it still "locks" the bets
+                          # it would have made (marked track=True, 1u), graded like the rest, but no alerts, no Plays,
+                          # no Results: they show only on the Models tab, so we can see whether they earn a way back.
+# NCAAB spread units by our gap to the line, from the walk-forward test's CLV by gap (1,675 bets, 2024-25 to now):
+#   3.5-4 pts ~0%, 4-5 +0.3%, 5-6 +1.9%, 6-8 +4.1%, 8+ +7.2%. About quarter-Kelly with 1u = 1% of bankroll.
+SPREAD_UNITS = [(8.0, 3.5), (6.5, 2.5), (5.5, 1.5), (4.5, 1.0), (0.0, 0.5)]
+
+
+def spread_units(gap):
+    return next(u for lo, u in SPREAD_UNITS if gap >= lo)
 # a bet needs our number this far from the market (points) and both teams this many Division I games this season
 RULES = {"spread": dict(min_games=4, min_gap=3.5), "total": dict(min_games=6, min_gap=4.5)}   # spreads 3.5+ pts once both teams have 4+ games, totals 4.5+ pts (re-centered) at 6+ games: the most total CLV in the walk-forward test
 MAX_SPREAD_LINE = 20.0   # no spread bets on lines of 20+ pts: those big dogs lost CLV in 2024-25 and 2025-26
@@ -520,9 +530,10 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
                            edge=round(ex, 4), min_clv=MIN_CLV, start=g["start"], date=tip.strftime("%Y-%m-%d"),
                            game=f"{g['away']['abbr']} @ {g['home']['abbr']}", away=g["away"]["abbr"], home=g["home"]["abbr"],
                            away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"), tv=g.get("tv"),
-                           units=AD.units_for(ADAPT["stake"].get(mk), gap) * UNIT,
+                           units=(spread_units(gap) if (SP, mk) in LIVE else 1.0) * UNIT, track=(SP, mk) not in LIVE,
                            clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
-            made.append(bets[k])
+            if (SP, mk) in LIVE:
+                made.append(bets[k])                    # alerts only for the live market
     return made
 
 
@@ -786,6 +797,16 @@ def run(store, now, games=None, cukey=None):
         if os.path.exists(p):
             os.remove(p)
         state["openers_v1"] = dict(at=now.isoformat(timespec="minutes"), removed=gone)
+    if not state.get("focus_v1"):             # one time: NCAAB spreads only. Totals bets already locked move to tracking
+        moved = [k for k, b in bets.items() if (b.get("sport"), b.get("mkt")) not in LIVE]   # (off Plays and Results)
+        for k in moved:
+            bets[k]["track"] = True
+        p = os.path.join(P_INTRA, f"{today}.json")                    # today's CLV line restarts with spreads only
+        if os.path.exists(p):
+            os.remove(p)
+        state["focus_v1"] = dict(at=now.isoformat(timespec="minutes"), moved=moved)
+    for b in bets.values():
+        b.setdefault("track", (b.get("sport"), b.get("mkt")) not in LIVE)
     agree = AG.start(now)                     # market agreement on every game, bet or not
     names = {"spread": [(k, n) for k, n, _ in S_FEAT_M], "total": [(k, n) for k, n, _ in T_FEAT_M]}
     adp = AD.compute(agree, models, RULES, MAX_GAP, names, now)
@@ -799,7 +820,8 @@ def run(store, now, games=None, cukey=None):
     set_edges(bets, models)
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
-    xb = {k: b for k, b in extra_bets(cukey).items() if (b.get("locked_at") or "") >= state["live_from"]}   # Cukey bets from the reset on
+    xb = {k: dict(b, track=(b["sport"], b["mkt"]) not in LIVE) for k, b in extra_bets(cukey).items()
+          if (b.get("locked_at") or "") >= state["live_from"]}   # Cukey bets from the reset on (NHL totals: tracked)
     for k in [k for k, c in agree["calls"].items() if (c["sport"], c["mkt"]) not in LIVE_GROUPS]:
         agree["calls"].pop(k)                 # markets no longer on Bet Slip (Challenger, WTA 125)
     track_ncaab(agree, games, pre, w)
@@ -810,7 +832,7 @@ def run(store, now, games=None, cukey=None):
     AG.grade(agree, {**{(SP, g["id"]): g for g in games}, **{(sp_, g["id"]): g for sp_, gs_ in cg.items() for g in gs_ or []}})
     AG.prune(agree, now)
     save(AG.P, agree)
-    ct = intraday({**bets, **xb}, now)
+    ct = intraday({k: b for k, b in {**bets, **xb}.items() if not b.get("track")}, now)     # Today's CLV: live bets only
     save(P_BETS, bets)
     save(P_DEC, decided)
     save(P_STATE, state)
@@ -970,6 +992,10 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
             models[mk]["adapt"] = dict(adp[mk], log=[x for x in adp.get("log", []) if x["mkt"] == mk][-10:])
             models[mk]["rule_text"] = f"{adp[mk]['min_gap']:g}+ pts from our number"
     xm = {sp_: lm.get(sp_, {}) for sp_ in xm} if xm else {sp_: v for sp_, v in lm.items() if sp_ != SP}
+    for sp_, ms_ in [(SP, models)] + list(xm.items()):
+        for mk_, m_ in (ms_ or {}).items():
+            if isinstance(m_, dict):
+                m_["tracking"] = (sp_, mk_) not in LIVE
     xh = []
     pl = planned(games, pre, trate, bets, decided, now)
     for e in xp:                                   # merge Cukey's lock windows into ours
@@ -983,7 +1009,9 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
     pl.sort(key=lambda e: e["slot"])
     out = dict(updated=now.isoformat(timespec="seconds"), live_from=state["live_from"], unit=UNIT, day_reset_hour=C.DAY_RESET_HOUR,
                sports=[dict(key=SP, label="NCAAB", spread=True)] + [dict(key=sp, label=C.SPORTS[sp]["label"], spread=False) for sp in xm],
-               hold={}, bets=sorted(allb, key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
+               hold={}, bets=sorted([b for b in allb if not b.get("track")], key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
+               tracking=sorted([b for b in allb if b.get("track")], key=lambda b: (b["date"], b["start"], b["key"]), reverse=True),
+               live_markets=[f"{a}|{b}" for a, b in sorted(LIVE)], spread_units=SPREAD_UNITS,
                planned=[], waiting=dict(n=0),
                models={SP: models, **xm}, history=hist + xh, opens=xo,
                features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in (S_FEAT_M if "spread_m" in mdl["w"] else S_FEAT)],
