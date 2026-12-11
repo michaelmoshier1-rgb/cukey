@@ -43,8 +43,8 @@ LIVE = {(SP, "spread")}   # the only market that locks real bets. Every other ma
                           # it would have made (marked track=True, 1u), graded like the rest, but no alerts, no Plays,
                           # no Results: they show only on the Models tab, so we can see whether they earn a way back.
 # NCAAB spread units by our gap to the line, from the walk-forward test's CLV by gap (1,675 bets, 2024-25 to now):
-#   3.5-4 pts ~0%, 4-5 +0.3%, 5-6 +1.9%, 6-8 +4.1%, 8+ +7.2%. About quarter-Kelly with 1u = 1% of bankroll.
-SPREAD_UNITS = [(8.0, 3.5), (6.5, 2.5), (5.5, 1.5), (4.5, 1.0), (0.0, 0.5)]
+#   3.5-4 pts ~0%, 4-5 +0.3%, 5-6 +1.9%, 6-8 +4.1%, 8+ +7.2%. Range 1u (smallest edge) to 4u (biggest).
+SPREAD_UNITS = [(8.0, 4.0), (6.5, 3.0), (5.5, 2.0), (4.5, 1.5), (0.0, 1.0)]
 
 
 def spread_units(gap):
@@ -805,6 +805,17 @@ def run(store, now, games=None, cukey=None):
         if os.path.exists(p):
             os.remove(p)
         state["focus_v1"] = dict(at=now.isoformat(timespec="minutes"), moved=moved)
+    if state.get("sized_v") != [list(x) for x in SPREAD_UNITS]:   # sizing schedule set or changed: re-size every live spread bet to it, past ones
+        for b in bets.values():                 # too (graded profit rescaled to the new units)
+            if (b.get("sport"), b.get("mkt")) in LIVE and b.get("mkt") == "spread" and b.get("gap") is not None:
+                u = spread_units(b["gap"]) * UNIT
+                if b.get("profit") is not None and b.get("units"):
+                    b["profit"] = round(b["profit"] * u / b["units"], 4)
+                b["units"] = u
+        p = os.path.join(P_INTRA, f"{today}.json")                    # today's expected profit restarts at the new sizes
+        if os.path.exists(p):
+            os.remove(p)
+        state["sized_v"] = [list(x) for x in SPREAD_UNITS]
     for b in bets.values():
         b.setdefault("track", (b.get("sport"), b.get("mkt")) not in LIVE)
     agree = AG.start(now)                     # market agreement on every game, bet or not
