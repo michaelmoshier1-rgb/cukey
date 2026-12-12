@@ -11,6 +11,9 @@ For every game it records (home minus away unless noted):
   luck                   actual win % minus the win % its points per possession says it should have (Pythagorean)
   sos                    average adjusted margin of the opponents it has played
   rest                   days since its last game (capped at 7)
+  form                   totals: both teams' recent scoring vs our efficiency total (their last 5 games, half of
+                         actual total minus kp_total each), summed. Teams running hot or cold that the season-long
+                         ratings haven't caught up to yet
   absent                 finished games only: value of regulars who sat (what the fair-line model learns injuries from)
 """
 import math
@@ -30,6 +33,7 @@ HCA_SHRINK = 40.0     # home games' worth of league-average edge every team star
 PYTH = 11.5
 NEW_GAP = 20.0       # points/100 a team never seen in a full season starts below average, on offense and defense
 FULL_MIN = 32.0
+FORM_N, FORM_MIN = 5, 3     # recent form: last 5 games, once a team has 3
 
 
 def season_of(d):
@@ -84,6 +88,7 @@ def build(games, today=None):
     wl = defaultdict(lambda: [0, 0]); pf = defaultdict(float); pa = defaultdict(float)
     opps = defaultdict(list); last = {}
     mins = defaultdict(list)          # team -> list of {player: minutes} (most recent last)
+    form = defaultdict(list)          # team -> (actual total - our kp_total) / 2, this season, most recent last
     for d in days:
         sea = season_of(d)
         if sea != season:
@@ -102,7 +107,7 @@ def build(games, today=None):
             season, srows = sea, []
             gcount[:] = 0
             appear[:] = 0
-            wl.clear(); pf.clear(); pa.clear(); opps.clear(); mins.clear()
+            wl.clear(); pf.clear(); pa.clear(); opps.clear(); mins.clear(); form.clear()
             O, D, T = prO.copy(), prD.copy(), prT.copy()
         # ---- rate today's games with what was known this morning ----
         em = O - D
@@ -123,7 +128,8 @@ def build(games, today=None):
             r = dict(kp_margin=round(nm, 2), kp_total=round(tot, 2), tempo=round(poss, 1), hca=round(hca, 2),
                      elo=round((elo[hid] - elo[aid]) / ELO_PTS, 2), luck=round(luck(hid) - luck(aid), 3),
                      sos=round(sos(hid, h) - sos(aid, a), 2), rest=round(rest(hid) - rest(aid), 1),
-                     n=min(gp(hid), gp(aid)), season=sea, d1=bool(d1(h) and d1(a)))
+                     n=min(gp(hid), gp(aid)), season=sea, d1=bool(d1(h) and d1(a)),
+                     form=round(sum(float(np.mean(form[t][-FORM_N:])) for t in (hid, aid) if len(form[t]) >= FORM_MIN), 2))
             # who sat (finished games): regulars by minutes over each team's last 10 games
             res = g.get("result") or {}
             box = g.get("box") or {}
@@ -153,6 +159,8 @@ def build(games, today=None):
             r = pre[g["id"]]
             appear[h] += 1; appear[a] += 1
             last[hid] = last[aid] = parse_t(g["start"])
+            fk = (hs + as_ - r["kp_total"]) / 2
+            form[hid].append(fk); form[aid].append(fk)
             if not r["d1"]:
                 continue                                # games against non-Division I teams don't count (as at KenPom)
             # Elo
