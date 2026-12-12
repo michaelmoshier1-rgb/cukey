@@ -39,7 +39,7 @@ OUT = os.path.join(C.DOCS, "slip.json")
 PAGE = "https://michaelmoshier1-rgb.github.io/bet-slip/"
 
 UNIT = 1.0
-LIVE = {(SP, "spread")}   # the only market that locks real bets. Every other market is tracked: it still "locks" the bets
+LIVE = {(SP, "spread"), (SP, "total")}   # markets that lock real bets (NCAAB totals live Dec 12, rebuilt model). Every other market is tracked: it still "locks" the bets
                           # it would have made (marked track=True, at the size it would bet), graded like the rest, but no alerts, no Plays,
                           # no Results: they show only on the Models tab, so we can see whether they earn a way back.
 # NCAAB spread units by our gap to the line, from the walk-forward test's CLV by gap (1,675 bets, 2024-25 to now):
@@ -838,6 +838,17 @@ def run(store, now, games=None, cukey=None):
         SM.attach(games, pre, None)           # (market ratings for every day, as the walk-forward test has them)
         state["totals_bf_v1"] = dict(at=now.isoformat(timespec="minutes"),   # opening line, fit only on games before Dec 8
                                      n=backfill(games, pre, bets, decided, "2026-12-08", today, mkts=("total",), redo=True))
+    promoted = []
+    if not state.get("totals_live_v1"):       # one time (Dec 12): NCAAB totals go live. Its rebuilt record since Dec 8 moves
+        for b in bets.values():               # onto Plays / Bet Log / Results; today's open bets alert now
+            if b.get("sport") == SP and b.get("mkt") == "total" and b.get("track"):
+                b["track"] = False
+                if b.get("result") == "pending" and parse_t(b["start"]) > now:
+                    promoted.append(b)
+        p = os.path.join(P_INTRA, f"{today}.json")                    # Today's CLV restarts with totals in it
+        if os.path.exists(p):
+            os.remove(p)
+        state["totals_live_v1"] = dict(at=now.isoformat(timespec="minutes"), alerted=len(promoted))
     if state.get("sized_v") != [list(x) for x in SPREAD_UNITS]:   # sizing schedule set or changed: re-size every live spread bet to it, past ones
         for b in bets.values():                 # too (graded profit rescaled to the new units)
             if (b.get("sport"), b.get("mkt")) in LIVE and b.get("mkt") == "spread" and b.get("gap") is not None:
@@ -860,7 +871,7 @@ def run(store, now, games=None, cukey=None):
                  spread=adp["spread"]["cur"]["mults"] if adp["spread"]["features"]["active"] else None,
                  total=adp["total"]["cur"]["mults"] if adp["total"]["features"]["active"] else None)
     state["adapt"] = adp
-    new = lock_due(games, pre, w, models, trate, bets, decided, now)
+    new = lock_due(games, pre, w, models, trate, bets, decided, now) + promoted
     set_edges(bets, models)
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
