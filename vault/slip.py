@@ -40,17 +40,27 @@ PAGE = "https://michaelmoshier1-rgb.github.io/bet-slip/"
 
 UNIT = 1.0
 LIVE = {(SP, "spread")}   # the only market that locks real bets. Every other market is tracked: it still "locks" the bets
-                          # it would have made (marked track=True, 1u), graded like the rest, but no alerts, no Plays,
+                          # it would have made (marked track=True, at the size it would bet), graded like the rest, but no alerts, no Plays,
                           # no Results: they show only on the Models tab, so we can see whether they earn a way back.
 # NCAAB spread units by our gap to the line, from the walk-forward test's CLV by gap (1,675 bets, 2024-25 to now):
 #   3.5-4 pts ~0%, 4-5 +0.3%, 5-6 +1.9%, 6-8 +4.1%, 8+ +7.2%. Range 1u (smallest edge) to 4u (biggest).
 SPREAD_UNITS = [(8.0, 4.0), (6.5, 3.0), (5.5, 2.0), (4.5, 1.5), (0.0, 1.0)]
 
 
+# NCAAB total units (tracked for now): walk-forward CLV by gap with recent form, Dec 12: 4-5 pts +1.4%, 5-6 +2.4%,
+# 6-8 +3.6%, 8+ +5.6%.
+TOTAL_UNITS = [(8.0, 3.5), (6.0, 2.5), (5.0, 1.5), (0.0, 1.0)]
+
+
 def spread_units(gap):
     return next(u for lo, u in SPREAD_UNITS if gap >= lo)
+
+
+def units_of(mk, gap):
+    return next(u for lo, u in (SPREAD_UNITS if mk == "spread" else TOTAL_UNITS) if gap >= lo)
 # a bet needs our number this far from the market (points) and both teams this many Division I games this season
-RULES = {"spread": dict(min_games=4, min_gap=3.5), "total": dict(min_games=6, min_gap=4.5)}   # spreads 3.5+ pts once both teams have 4+ games, totals 4.5+ pts (re-centered) at 6+ games: the most total CLV in the walk-forward test
+RULES = {"spread": dict(min_games=4, min_gap=3.5), "total": dict(min_games=6, min_gap=4.0)}   # spreads 3.5+ pts once both teams have 4+ games, totals 4.0+ pts (re-centered) at 6+ games
+# (Dec 12: with recent form added, totals CLV turns positive from a 3-pt gap; 4-4.5 pts was +1.3% in the walk-forward test)
 MAX_SPREAD_LINE = 20.0   # no spread bets on lines of 20+ pts: those big dogs lost CLV in 2024-25 and 2025-26
 TBIAS_DAYS = 30          # totals re-centered daily by our average gap to the opener over the last 30 days, so over/under leans
 TBIAS = {"v": 0.0}       # split evenly (89% overs before; the test: +1.65% CLV a bet vs +1.40%)
@@ -66,10 +76,11 @@ S_FEAT = [("hca", "Home court", "This home team's own home-court edge in points 
 T_FEAT = [("bias", "League scoring", "Baseline."),
           ("kp", "Efficiency total", "Both teams' adjusted offense vs the other's defense, at the expected tempo."),
           ("inj", "Injuries", "Regulars out on both teams, in starter-units."),
-          ("tempo", "Tempo", "Expected possessions.")]
+          ("tempo", "Tempo", "Expected possessions."),
+          ("form", "Recent form", "Both teams' last 5 games: how far their actual totals ran over or under our efficiency total.")]
 S_FEAT_M = S_FEAT + [("mkt", "Market rating", "Home minus away team strength, solved from this season's earlier closing spreads.")]
 T_FEAT_M = T_FEAT + [("mkt", "Market total", "League total plus both teams' scoring effects, solved from this season's earlier closing totals.")]
-MODEL_V = 3      # bump to force today's refit
+MODEL_V = 4      # bump to force today's refit (4: recent form in totals)
 
 # lock-time grid (minutes): after the line opens, and before tip
 OPEN_SLOTS = list(range(15, 24 * 60 + 1, 15))     # 15 min to 24 h after the estimated open (never at it)
@@ -89,7 +100,7 @@ def xs(g, r, inj):
 
 
 def xt(g, r, inj):
-    return [1.0, r["kp_total"], inj[0] + inj[1], r["tempo"]]
+    return [1.0, r["kp_total"], inj[0] + inj[1], r["tempo"], r.get("form", 0.0)]
 
 
 def xs_m(g, r, inj):
@@ -530,7 +541,7 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
                            edge=round(ex, 4), min_clv=MIN_CLV, start=g["start"], date=tip.strftime("%Y-%m-%d"),
                            game=f"{g['away']['abbr']} @ {g['home']['abbr']}", away=g["away"]["abbr"], home=g["home"]["abbr"],
                            away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"), tv=g.get("tv"),
-                           units=(spread_units(gap) if (SP, mk) in LIVE else 1.0) * UNIT, track=(SP, mk) not in LIVE,
+                           units=units_of(mk, gap) * UNIT, track=(SP, mk) not in LIVE,
                            clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             if (SP, mk) in LIVE:
                 made.append(bets[k])                    # alerts only for the live market
@@ -805,6 +816,13 @@ def run(store, now, games=None, cukey=None):
         if os.path.exists(p):
             os.remove(p)
         state["focus_v1"] = dict(at=now.isoformat(timespec="minutes"), moved=moved)
+    if not state.get("totals_v2"):            # one time (Dec 12): totals model rebuilt (recent form, 4-pt gap). Its tracking
+        old = {k: b for k, b in bets.items() if b.get("sport") == SP and b.get("mkt") == "total"}   # record starts fresh;
+        if old:                                                                                       # the old model's bets
+            save(os.path.join(DIR, "archive_totals_v1.json"), old)                                    # are kept in an archive
+            for k in old:
+                bets.pop(k)
+        state["totals_v2"] = dict(at=now.isoformat(timespec="minutes"), archived=len(old))
     if state.get("sized_v") != [list(x) for x in SPREAD_UNITS]:   # sizing schedule set or changed: re-size every live spread bet to it, past ones
         for b in bets.values():                 # too (graded profit rescaled to the new units)
             if (b.get("sport"), b.get("mkt")) in LIVE and b.get("mkt") == "spread" and b.get("gap") is not None:
@@ -1022,7 +1040,7 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
                sports=[dict(key=SP, label="NCAAB", spread=True)] + [dict(key=sp, label=C.SPORTS[sp]["label"], spread=False) for sp in xm],
                hold={}, bets=sorted([b for b in allb if not b.get("track")], key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
                tracking=sorted([b for b in allb if b.get("track")], key=lambda b: (b["date"], b["start"], b["key"]), reverse=True),
-               live_markets=[f"{a}|{b}" for a, b in sorted(LIVE)], spread_units=SPREAD_UNITS,
+               live_markets=[f"{a}|{b}" for a, b in sorted(LIVE)], spread_units=SPREAD_UNITS, total_units=TOTAL_UNITS,
                planned=[], waiting=dict(n=0),
                models={SP: models, **xm}, history=hist + xh, opens=xo,
                features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in (S_FEAT_M if "spread_m" in mdl["w"] else S_FEAT)],
