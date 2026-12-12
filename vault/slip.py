@@ -646,11 +646,20 @@ def waiting(games, pre, trate, bets, decided, now):
 BACKFILL_FROM = "2026-12-01"
 
 
-def backfill(games, pre, bets, decided, first_day, last_day):
+def backfill(games, pre, bets, decided, first_day, last_day, mkts=("spread", "total"), redo=False):
     """Games from first_day through last_day, judged at DraftKings' opening line, with that morning's ratings and a
     fair-line model fit only on games before first_day (no hindsight). Injuries count as unknown, as at the open."""
     rows = [x for x in _train_rows(games, pre) if x["d"] < first_day]
     w = _fit_all(rows)
+    keep = TBIAS["v"]                       # totals re-centered as they would have been on first_day: this fit's average
+    lo = (date.fromisoformat(first_day) - timedelta(days=TBIAS_DAYS)).isoformat()      # gap to the opener over the
+    d0 = []                                                                          # 30 days before
+    for g in games:
+        r, o = pre.get(g["id"]), (g.get("espn_open") or {}).get("total")
+        if r and o and o[0] is not None and lo <= g["start"][:10] < first_day:
+            TBIAS["v"] = 0.0
+            d0.append(fair(w, g, r, [0.0, 0.0], adj=False)["total"] - o[0])
+    TBIAS["v"] = round(float(np.mean(d0)), 2) if len(d0) >= 50 else 0.0
     made = 0
     for g in games:
         d = parse_t(g["start"]).strftime("%Y-%m-%d")
@@ -659,16 +668,16 @@ def backfill(games, pre, bets, decided, first_day, last_day):
         r, o = pre.get(g["id"]), g.get("espn_open") or {}
         if not r:
             continue
-        fr = fair(w, g, r, [0.0, 0.0])
-        for mk in ("spread", "total"):
+        fr = fair(w, g, r, [0.0, 0.0], adj=False)
+        for mk in mkts:
             k = _key(g, mk)
-            if k in bets or k in decided or not eligible(mk, r):
+            if k in bets or (k in decided and not redo) or not eligible(mk, r):
                 continue
-            cur = o.get(mk)
+            cur = o.get(mk) or (cur_of(g["snaps"][0], mk) if g.get("snaps") else None)
             if not cur or cur[0] is None:
                 continue
             side, gap = pick(mk, fr, cur)
-            if gap < RULES[mk]["min_gap"]:
+            if gap < RULES[mk]["min_gap"] or gap > MAX_GAP[mk] or (mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE):
                 continue
             price = cur[1] if side in ("home", "over") else cur[2]
             if am_prob(price) is None:
@@ -680,8 +689,10 @@ def backfill(games, pre, bets, decided, first_day, last_day):
                            fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1), edge=None,
                            start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
                            away=g["away"]["abbr"], home=g["home"]["abbr"], away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"),
-                           tv=g.get("tv"), units=UNIT, clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
+                           tv=g.get("tv"), units=units_of(mk, gap) * UNIT, track=(SP, mk) not in LIVE,
+                           clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             made += 1
+    TBIAS["v"] = keep
     return made
 
 
@@ -823,6 +834,10 @@ def run(store, now, games=None, cukey=None):
             for k in old:
                 bets.pop(k)
         state["totals_v2"] = dict(at=now.isoformat(timespec="minutes"), archived=len(old))
+    if not state.get("totals_bf_v1"):         # one time: the rebuilt totals model's bets from Dec 8 through today, at the
+        SM.attach(games, pre, None)           # (market ratings for every day, as the walk-forward test has them)
+        state["totals_bf_v1"] = dict(at=now.isoformat(timespec="minutes"),   # opening line, fit only on games before Dec 8
+                                     n=backfill(games, pre, bets, decided, "2026-12-08", today, mkts=("total",), redo=True))
     if state.get("sized_v") != [list(x) for x in SPREAD_UNITS]:   # sizing schedule set or changed: re-size every live spread bet to it, past ones
         for b in bets.values():                 # too (graded profit rescaled to the new units)
             if (b.get("sport"), b.get("mkt")) in LIVE and b.get("mkt") == "spread" and b.get("gap") is not None:
