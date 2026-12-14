@@ -5095,4 +5095,4 @@ KXATPMATCH-26DEC10KUMBAS,2026-12-10,2026-12-10T11:00-05:00,Kumstat,Basile,1,fina
 KXATPMATCH-26DEC10SAKBAS,2026-12-10,2026-12-10T11:00-05:00,Sakamoto,Basile,1,final,,,,,,,144.0,-178.0,,,,,,,212.0,-233.0,last Kalshi reading before the scheduled start,2026-12-10T07:45-05:00,0.0,1.0,,,away,66,2026-12-07T12:24-05:00,,
 KXATPMATCH-26DEC12LANSAK,2026-12-12,2026-12-12T16:00-05:00,Sakamoto,Landaluce,1,final,,,,,,,-170.0,150.0,,,,,,,-257.0,245.0,last Kalshi reading before the scheduled start,2026-12-12T10:00-05:00,1.0,0.0,,,home,20,2026-12-12T01:50-05:00,,
 KXATPMATCH-26DEC12KUMBLA,2026-12-12,2026-12-12T17:30-05:00,Kumstat,Blanch,1,final,,,,,,,194.0,-233.0,,,,,,,317.0,-355.0,last Kalshi reading before the scheduled start,2026-12-12T15:04-05:00,1.0,0.0,,,home,20,2026-12-12T01:50-05:00,,
-KXATPMATCH-26DEC13LANBLA,2026-12-13,2026-12-13T14:00-05:00,Landaluce,Blanch,1,pre,,,,,,,285.0,-335.0,,,,,,,,,,,,,,,,7,2026-12-12T17:04-05:00,,
+KXATPMATCH-26DEC13LANBLA,2026-12-13,2026-12-13T14:00-05:00,Landaluce,Blanch,1,final,,,,,,,285.0,-335.0,,,,,,,285.0,-300.0,last Kalshi reading before the scheduled start,2026-12-13T10:45-05:00,0.0,1.0,,,away,11,2026-12-12T17:04-05:00,,
