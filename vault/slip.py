@@ -937,6 +937,10 @@ def run(store, now, games=None, cukey=None):
                  total=adp["total"]["cur"]["mults"] if adp["total"]["features"]["active"] else None)
     state["adapt"] = adp
     new = lock_due(games, pre, w, models, trate, bets, decided, now) + promoted
+    kp = kelly(mdl["models"], {k: b for k, b in bets.items() if b.get("sport") == SP})["unit_pct"]   # today's Kelly 1u: stamped
+    state.setdefault("kelly_hist", {})[today] = kp                                                    # on each new bet and kept
+    for b in new:                                                                                     # by day for the page
+        b.setdefault("kpct", kp)
     set_edges(bets, models)
     by_id = {g["id"]: g for g in games}
     grade(bets, by_id, now)
@@ -1132,7 +1136,7 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
                hold={}, bets=sorted([b for b in allb if not b.get("track")], key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
                tracking=sorted([b for b in allb if b.get("track")], key=lambda b: (b["date"], b["start"], b["key"]), reverse=True),
                live_markets=[f"{a}|{b}" for a, b in sorted(LIVE)], spread_units=SPREAD_UNITS, total_units=TOTAL_UNITS,
-               kelly=kelly(mdl["models"], {b["key"]: b for b in allb if b.get("sport") == SP}),
+               kelly=dict(kelly(mdl["models"], {b["key"]: b for b in allb if b.get("sport") == SP}), hist=state.get("kelly_hist", {})),
                planned=[], waiting=dict(n=0),
                models={SP: models, **xm}, history=hist + xh, opens=xo,
                features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in (S_FEAT_M if "spread_m" in mdl["w"] else S_FEAT)],
