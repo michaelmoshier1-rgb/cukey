@@ -66,6 +66,55 @@ def egap(mk, gap, price):
     return gap if p is None else gap - (p - BE110) * PRICE_PTS[mk]
 
 
+# Kelly unit size, recomputed every run (Dec 15). For each live market, the edge per bet (in win probability) is a
+# blend of three estimates, each weighted by how precise it is (inverse variance):
+#   backtest CLV for the gaps we bet (the prior; allowed to be off by KELLY_TAU either way),
+#   live CLV (per-bet spread ~5%, so it firms up within a few dozen bets),
+#   live results (win - break-even, per-bet spread ~50%: it barely moves the estimate until hundreds of bets).
+# Full Kelly on a -110 bet is about 2.1 x edge; per unit that's 2.1 x edge / average units per bet. We stake
+# KELLY_FRAC of it (half Kelly: ~75% of full Kelly's growth, far smaller drawdowns, and still growing if the true
+# edge is half what we estimate), kept between 0.25% and 3% of bankroll. The page also caps a day's total stake at
+# DAY_CAP of bankroll, since 4-8 bets go up at once.
+KELLY_FRAC, KELLY_TAU, KELLY_MIN, KELLY_MAX, DAY_CAP = 0.5, 0.01, 0.0025, 0.03, 0.30
+
+
+def kelly(models, bets):
+    out, num, den = {}, 0.0, 0.0
+    for mk in ("spread", "total"):
+        if (SP, mk) not in LIVE:
+            continue
+        G = (models.get(mk) or {}).get("gaps") or []
+        lo_bet = RULES[mk]["min_gap"]
+        band = [(g, g["games"] * (0.5 if g["lo"] < lo_bet < (g["hi"] or 99) else 1.0)) for g in G
+                if (g["hi"] or 99) > lo_bet and g.get("clv") is not None]
+        if not band:
+            continue
+        n0 = sum(w for _, w in band)
+        e0 = sum(g["clv"] * w for g, w in band) / n0
+        u0 = sum(units_of(mk, max(g["lo"], lo_bet)) * w for g, w in band) / n0
+        B = [b for b in bets.values() if b.get("sport") == SP and b.get("mkt") == mk and not b.get("track")]
+        c = [b["clv"] for b in B if b.get("close_final") and b.get("clv") is not None]
+        r = [(1.0 if b["result"] == "win" else 0.0) - am_prob(b["price"]) for b in B if b.get("result") in ("win", "loss")]
+        sd_c = float(np.std(c)) if len(c) >= 10 else 0.05
+        wts = [(e0, 1 / KELLY_TAU ** 2)]
+        if c:
+            wts.append((float(np.mean(c)), len(c) / max(sd_c, 0.02) ** 2))
+        if r:
+            wts.append((float(np.mean(r)), len(r) / 0.25))
+        e = sum(v * w for v, w in wts) / sum(w for _, w in wts)
+        se = (1 / sum(w for _, w in wts)) ** 0.5
+        u = float(np.mean([b["units"] for b in B])) if len(B) >= 20 else u0
+        f_unit = max(0.0, 2.1 * e / u)
+        out[mk] = dict(edge=round(e, 4), se=round(se, 4), prior=round(e0, 4), live_clv=round(float(np.mean(c)), 4) if c else None,
+                       live_n=len(c), results=round(float(np.mean(r)), 4) if r else None, results_n=len(r), avg_units=round(u, 2),
+                       full_kelly_unit=round(f_unit, 4))
+        nb = max(len(B), 1)
+        num += f_unit * nb; den += nb
+    full = num / den if den else 0.0
+    pct = min(KELLY_MAX, max(KELLY_MIN, KELLY_FRAC * full))
+    return dict(unit_pct=round(pct, 4), full=round(full, 4), frac=KELLY_FRAC, day_cap=DAY_CAP, markets=out)
+
+
 def spread_units(gap):
     return next(u for lo, u in SPREAD_UNITS if gap >= lo)
 
@@ -1083,6 +1132,7 @@ def export(now, games, pre, table, meta, mdl, trate, bets, decided, ct, state, c
                hold={}, bets=sorted([b for b in allb if not b.get("track")], key=lambda b: (b["date"], b["start"], b["key"])), clv_today=ct,
                tracking=sorted([b for b in allb if b.get("track")], key=lambda b: (b["date"], b["start"], b["key"]), reverse=True),
                live_markets=[f"{a}|{b}" for a, b in sorted(LIVE)], spread_units=SPREAD_UNITS, total_units=TOTAL_UNITS,
+               kelly=kelly(mdl["models"], {b["key"]: b for b in allb if b.get("sport") == SP}),
                planned=[], waiting=dict(n=0),
                models={SP: models, **xm}, history=hist + xh, opens=xo,
                features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in (S_FEAT_M if "spread_m" in mdl["w"] else S_FEAT)],
