@@ -52,6 +52,20 @@ SPREAD_UNITS = [(8.0, 4.0), (6.5, 3.0), (5.5, 2.0), (4.5, 1.5), (0.0, 1.0)]
 TOTAL_UNITS = [(8.0, 3.5), (6.0, 2.5), (5.0, 1.5), (0.0, 1.0)]
 
 
+# Price in the gap (Dec 15). In the walk-forward test, an opener's juice on our side moves CLV by 0.26 (spreads) / 0.31
+# (totals) per unit of break-even probability, against 0.012 / 0.010 per point of gap: so 1 point of gap = 4.7% / 3.2%
+# of break-even. Sizing and the bet threshold now use the gap less what the price costs vs -110 (a -120 spread costs
+# ~0.4 pts, a -105 one adds ~0.25). Same expected units in the test on ~5% fewer units risked (ROI +3.6 -> +3.8%
+# spreads, +4.35 -> +4.6% totals).
+PRICE_PTS = {"spread": 21.2, "total": 31.3}
+BE110 = 110 / 210
+
+
+def egap(mk, gap, price):
+    p = am_prob(price)
+    return gap if p is None else gap - (p - BE110) * PRICE_PTS[mk]
+
+
 def spread_units(gap):
     return next(u for lo, u in SPREAD_UNITS if gap >= lo)
 
@@ -231,7 +245,7 @@ def backtest(games, pre):
                     mv = c[mk][0] - o[mk][0]
                     tow = mv * (-1 if side in ("home", "under") else 1)     # + = the close moved our way
                     picks.append(dict(d=x["d"], mk=mk, gap=round(gap, 2), clv=round(clv, 4), tow=round(tow, 2), n=r.get("n", 0), mo=x["d"][5:7],
-                                      bet=gap >= RULES[mk]["min_gap"]))
+                                      bet=egap(mk, gap, o[mk][1] if side in ("home", "over") else o[mk][2]) >= RULES[mk]["min_gap"]))
         tr += weeks[wk]
     w = _fit_all(rows)
     sd = dict(spread=float(np.std([x["ym"] - np.dot(w["spread"], x["xs"]) for x in rows])),
@@ -515,7 +529,9 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
                 continue
             fr = fair(w, g, r, _inj_pair(g))
             side, gap = pick(mk, fr, cur)
-            if gap < min_gap(mk) or taken(bets, SP, g["id"], mk, side):
+            price = cur[1] if side in ("home", "over") else cur[2]
+            eg = egap(mk, gap, price)                   # the gap with the price in it: decides the bet and its size
+            if eg < min_gap(mk) or taken(bets, SP, g["id"], mk, side):
                 continue
             if mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE:
                 continue
@@ -531,17 +547,16 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
                 continue
             if steam(g, SP, mk, now):
                 continue                            # line just jumped with no injury news: look again next run
-            price = cur[1] if side in ("home", "over") else cur[2]
             if am_prob(price) is None:
                 continue
             ex = cushion(mk, gap)
             bets[k] = dict(key=k, sport=SP, gid=g["id"], mkt=mk, slot=_floor15(now).isoformat(timespec="minutes"), locked_at=stamp, lock_rule="edge",
-                           side=side, line=cur[0], price=price, cur=cur, gap=round(gap, 1),
+                           side=side, line=cur[0], price=price, cur=cur, gap=round(gap, 1), egap=round(eg, 2),
                            fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1),
                            edge=round(ex, 4), min_clv=MIN_CLV, start=g["start"], date=tip.strftime("%Y-%m-%d"),
                            game=f"{g['away']['abbr']} @ {g['home']['abbr']}", away=g["away"]["abbr"], home=g["home"]["abbr"],
                            away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"), tv=g.get("tv"),
-                           units=units_of(mk, gap) * UNIT, track=(SP, mk) not in LIVE,
+                           units=units_of(mk, eg) * UNIT, track=(SP, mk) not in LIVE,
                            clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             if (SP, mk) in LIVE:
                 made.append(bets[k])                    # alerts only for the live market
@@ -677,7 +692,8 @@ def backfill(games, pre, bets, decided, first_day, last_day, mkts=("spread", "to
             if not cur or cur[0] is None:
                 continue
             side, gap = pick(mk, fr, cur)
-            if gap < RULES[mk]["min_gap"] or gap > MAX_GAP[mk] or (mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE):
+            eg = egap(mk, gap, cur[1] if side in ("home", "over") else cur[2])
+            if eg < RULES[mk]["min_gap"] or gap > MAX_GAP[mk] or (mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE):
                 continue
             price = cur[1] if side in ("home", "over") else cur[2]
             if am_prob(price) is None:
@@ -685,11 +701,11 @@ def backfill(games, pre, bets, decided, first_day, last_day, mkts=("spread", "to
             t = _floor15(slot_time(g, mk, DEFAULT_SLOT))
             tip = parse_t(g["start"])
             bets[k] = dict(key=k, sport=SP, gid=g["id"], mkt=mk, slot=t.isoformat(timespec="minutes"), locked_at=t.isoformat(timespec="minutes"),
-                           lock_rule="open (rebuilt)", rebuilt=True, side=side, line=cur[0], price=price, cur=list(cur), gap=round(gap, 1),
+                           lock_rule="open (rebuilt)", rebuilt=True, side=side, line=cur[0], price=price, cur=list(cur), gap=round(gap, 1), egap=round(eg, 2),
                            fair=round(-fr["margin"], 1) if mk == "spread" else round(fr["total"], 1), edge=None,
                            start=g["start"], date=tip.strftime("%Y-%m-%d"), game=f"{g['away']['abbr']} @ {g['home']['abbr']}",
                            away=g["away"]["abbr"], home=g["home"]["abbr"], away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"),
-                           tv=g.get("tv"), units=units_of(mk, gap) * UNIT, track=(SP, mk) not in LIVE,
+                           tv=g.get("tv"), units=units_of(mk, eg) * UNIT, track=(SP, mk) not in LIVE,
                            clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
             made += 1
     TBIAS["v"] = keep
