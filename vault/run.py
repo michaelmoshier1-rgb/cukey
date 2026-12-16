@@ -187,6 +187,11 @@ def main(argv=None):
         log("bet slip:", len(nb), "new bets")
     except Exception:
         traceback.print_exc()
+    try:                                         # Bet Slip: women's college basketball (tracking only, no alerts)
+        from . import slip_w
+        log("bet slip ncaaw:", slip_w.run(store, now))
+    except Exception:
+        traceback.print_exc()
     state["last_run"] = now.isoformat(timespec="minutes")
     save(STATE, state, compact=False)
 
