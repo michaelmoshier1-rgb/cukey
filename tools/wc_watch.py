@@ -14,11 +14,14 @@ JS = r"""() => {
   if (!h) return null;
   let box = h.nextElementSibling;
   if (!box) return [];
-  return [...box.children].map(c => ({
-    text: c.innerText,
-    alts: [...c.querySelectorAll('img')].map(i => i.alt || '').filter(Boolean),
-    name: (c.querySelector('a') || {}).innerText || ''
-  }));
+  const isCard = e => /\bpick\b/i.test(e.innerText || '') && /\([+-]\d+\)/.test(e.innerText || '');
+  const one = e => (e.innerText.match(/\([+-]\d+\)/g) || []).length === 1;
+  const cards = [...box.querySelectorAll('*')].filter(e => isCard(e) && one(e) && !(e.parentElement && e.parentElement !== box && isCard(e.parentElement) && one(e.parentElement)));
+  return cards.map(c => {
+    const a = c.querySelector('a');
+    return {text: c.innerText, alts: [...c.querySelectorAll('img')].map(i => i.alt || '').filter(Boolean),
+            name: a ? (a.innerText.trim() || a.getAttribute('aria-label') || a.title || (a.querySelector('img') || {}).alt || '') : ''};
+  });
 }"""
 
 
@@ -47,7 +50,7 @@ def parse(c):
     when = next((l for l in lines if "|" in l and re.search(r"\d", l)), "")
     alts = c["alts"][-3:] if len(c["alts"]) >= 3 else c["alts"]
     away, home, book = (alts + ["", "", ""])[:3]
-    name = (c["name"] or (lines[0] if lines else "")).strip()
+    name = (c["name"] or next((l for l in lines if not re.search(r"(?i)\bpick\b", l)), "")).strip()
     stat = next((l for l in lines if re.match(r"(?i)^(model chance|edge score|predicted score)", l)), "")
     i = lines.index(stat) if stat in lines else -1
     stat = f"{stat} {lines[i + 1]}" if 0 <= i < len(lines) - 1 else ""
