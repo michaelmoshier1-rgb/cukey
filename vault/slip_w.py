@@ -1,8 +1,8 @@
-"""Women's college basketball on Bet Slip: tracking only (Dec 16).
+"""Women's college basketball on Bet Slip: tracked from Dec 16, LIVE from Dec 23 (spreads and totals).
 
 The same engine as NCAAB (slip.py), loaded a second time as its own module so it keeps its own state: ratings,
-market ratings, daily walk-forward refit, the price-adjusted gap and the gap sizing. It locks nothing real and sends
-no alerts. From the first run on, each game is judged once, at its opening line, the first time we see one (a line
+market ratings, daily walk-forward refit, the price-adjusted gap and the gap sizing. Since Dec 23 its bets are real (Plays, Results,
+alerts), and every bet it tracked before that moved to Results as if it had been live. From the first run on, each game is judged once, at its opening line, the first time we see one (a line
 that has already moved off its opener is skipped, as on NCAAB). Bets are graded like any other, and the page shows
 them on the NCAAW model cards (Models tab) and the team ratings (Ratings tab). Nothing historical is added.
 
@@ -30,7 +30,7 @@ def _engine():
     E.P_BETS, E.P_DEC, E.P_MODEL, E.P_HIST, E.P_TIME, E.P_STATE = (os.path.join(DIR, f) for f in
         ("bets.json", "decided.json", "model.json", "history.json", "timing.json", "state.json"))
     E.P_INTRA = os.path.join(DIR, "intraday")
-    E.LIVE = set()                                         # tracking only
+    E.LIVE = {(SPW, "spread"), (SPW, "total")}         # live since Dec 23
     E.LIVE_GROUPS = [(SPW, "spread"), (SPW, "total")]
     E.FROM_CUKEY = []
     return E
@@ -57,7 +57,7 @@ def lock(E, games, pre, w, bets, decided, now):
     from .model import cur_of
     from .util import am_prob
     stamp = now.isoformat(timespec="minutes")
-    made = 0
+    made = []
     for g in games:
         r = pre.get(g["id"])
         if not r or g.get("state") != "pre" or parse_t(g["start"]) <= now or not g.get("espn_open"):
@@ -92,9 +92,9 @@ def lock(E, games, pre, w, bets, decided, now):
                             start=g["start"], date=tip.strftime("%Y-%m-%d"),
                             game=f"{g['away']['abbr']} @ {g['home']['abbr']}", away=g["away"]["abbr"], home=g["home"]["abbr"],
                             away_logo=g["away"].get("logo"), home_logo=g["home"].get("logo"), tv=g.get("tv"),
-                            units=E.units_of(mk, eg) * E.UNIT, track=True,
+                            units=E.units_of(mk, eg) * E.UNIT, track=False,
                             clv=None, live_clv=None, close_final=False, close=None, result="pending", profit=None, graded_at=None)
-            made += 1
+            made.append(bets[bk])
     return made
 
 
@@ -123,7 +123,12 @@ def run(store, now):
     w = {k: np.array(v) for k, v in mdl["w"].items()}
     E.TBIAS["v"] = mdl.get("tbias", 0.0)
     bets, decided = load(E.P_BETS, {}), load(E.P_DEC, {})
-    made = lock(E, games, pre, w, bets, decided, now)
+    if not state.get("live_v1"):                   # Dec 23: NCAAW goes live; everything it tracked joins Results
+        for b in bets.values():
+            b["track"] = False
+        state["live_v1"] = now.isoformat(timespec="minutes")
+    new = lock(E, games, pre, w, bets, decided, now)
+    made = len(new)
     E.grade(bets, {g["id"]: g for g in games}, now)
     save(E.P_BETS, bets)
     save(E.P_DEC, decided)
@@ -132,18 +137,25 @@ def run(store, now):
     lm, lh = E.live_models(list(bets.values()), {(SPW, g["id"]): g for g in games}, now, None)
     ms = lm.get(SPW, {})
     for mk, m in ms.items():                       # the walk-forward test's CLV by gap, for reference on the card
-        m.update(tracking=True, test=dict(clv=mdl["models"][mk].get("clv"), n=mdl["models"][mk].get("clv_n"),
+        m.update(tracking=False, test=dict(clv=mdl["models"][mk].get("clv"), n=mdl["models"][mk].get("clv_n"),
                                           gaps=mdl["models"][mk].get("gaps"), seasons=mdl["models"][mk].get("seasons")))
     out = load(E.OUT, {})                          # docs/slip.json, written by the NCAAB engine just before this
     if not out:
-        return dict(record=rec, locked=made)
+        return dict(record=rec, locked=made, new=new)
     if not any(s.get("key") == SPW for s in out.get("sports") or []):
         out.setdefault("sports", []).append(dict(key=SPW, label="NCAAW", spread=True))
     out.setdefault("models", {})[SPW] = ms
     out["history"] = [h for h in out.get("history") or [] if h.get("sport") != SPW] + lh
+    live_w = [b for b in bets.values() if not b.get("track")]
+    out["bets"] = sorted([b for b in out.get("bets") or [] if b.get("sport") != SPW] + live_w, key=lambda b: (b["date"], b["start"], b["key"]))
     out["tracking"] = [b for b in out.get("tracking") or [] if b.get("sport") != SPW] + \
-        sorted(bets.values(), key=lambda b: (b["date"], b["start"], b["key"]), reverse=True)
+        sorted([b for b in bets.values() if b.get("track")], key=lambda b: (b["date"], b["start"], b["key"]), reverse=True)
+    out["live_markets"] = sorted(set(out.get("live_markets") or []) | {f"{SPW}|spread", f"{SPW}|total"})
+    try:                                           # Today's CLV: every live bet, NCAAB and NCAAW together
+        out["clv_today"] = E.intraday({b["key"]: b for b in out["bets"]}, now)
+    except Exception:
+        traceback.print_exc()
     out.setdefault("teams", {})[SPW] = table[:400]
     out.setdefault("leagues", {})[SPW] = meta
     save(E.OUT, out)
-    return dict(record=rec, locked=made, bets=len(bets))
+    return dict(record=rec, locked=made, bets=len(bets), new=new)

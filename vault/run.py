@@ -187,9 +187,11 @@ def main(argv=None):
         log("bet slip:", len(nb), "new bets")
     except Exception:
         traceback.print_exc()
-    try:                                         # Bet Slip: women's college basketball (tracking only, no alerts)
+    try:                                         # Bet Slip: women's college basketball (live since Dec 23, with alerts)
         from . import slip_w
-        log("bet slip ncaaw:", slip_w.run(store, now))
+        rw = slip_w.run(store, now)
+        notify.bets_locked(rw.get("new") or [], name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} NCAAW Play{'s' if n != 1 else ''}")
+        log("bet slip ncaaw:", {k: v for k, v in rw.items() if k != "new"})
     except Exception:
         traceback.print_exc()
     state["last_run"] = now.isoformat(timespec="minutes")
