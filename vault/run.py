@@ -163,6 +163,12 @@ def main(argv=None):
         log("same-team spread/ML pairs: dropped", dropped)
     from . import notify
     new_ck = [b for k, b in bets.items() if k not in before_keys]   # no push for Cukey itself: Bet Slip sends the alerts
+    try:                                        # Dec 24: push for every Cukey bet in a market that's allowed to bet (NHL totals)
+        nb_ck = [b for b in new_ck if C.BET_ONLY is None or (b["sport"], b["mkt"]) in C.BET_ONLY]
+        notify.bets_locked(nb_ck, name="Cukey", title=lambda n: f"NHL Total - {n} Play{'s' if n != 1 else ''}"
+                           if all(b["sport"] == "nhl" and b["mkt"] == "total" for b in nb_ck) else f"Cukey - {n} Play{'s' if n != 1 else ''}")
+    except Exception:
+        traceback.print_exc()
     B.update(bets, by_id, now)
     B.update(skips, by_id, now)                 # skipped bets are graded too: were the skips right?
     B.save_skips(skips)
