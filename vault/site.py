@@ -47,6 +47,8 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
                fair_features=dict(spread=[dict(key=k, name=n, desc=d) for k, n, d in F.S_FEAT], total=[dict(key=k, name=n, desc=d) for k, n, d in F.T_FEAT]),
                fair=fairs, teams={sp: (tables.get(sp) or [])[:400] for sp in C.ORDER}, checkpoints=[str(c) for c in C.CHECKPOINTS],
                min_train=C.MIN_TRAIN_GAMES, report=report, coverage={}, lines={}, models=models, history=history[-1500:])
+    # every rated team / player (no 400 cap): Elo and games played, for SplashMikey's +Median league medians
+    out["elo_all"] = {sp: {str(t["id"]): [t.get("elo"), t.get("games")] for t in (tables.get(sp) or []) if t.get("elo") is not None} for sp in C.ORDER}
     for sp in C.ORDER:
         games = allg[sp]
         out["coverage"][sp] = coverage(games)
