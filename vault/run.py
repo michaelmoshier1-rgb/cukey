@@ -189,14 +189,16 @@ def main(argv=None):
                                                                 games={sp: allg.get(sp) or [] for sp, _ in slip.FROM_CUKEY}, tables=tables,
                                                                 ratings=ratings, fairs=fairs))
         nb = list(nb) + [b for b in new_ck if (b["sport"], b["mkt"]) in slip.FROM_CUKEY and (b["sport"], b["mkt"]) in slip.LIVE]   # Cukey markets only if live (NHL totals: tracked, no alert)
-        notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} Play{'s' if n != 1 else ''}")
+        if C.BETSLIP_ALERTS:
+            notify.bets_locked(nb, name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} Play{'s' if n != 1 else ''}")
         log("bet slip:", len(nb), "new bets")
     except Exception:
         traceback.print_exc()
     try:                                         # Bet Slip: women's college basketball (live since Dec 23, with alerts)
         from . import slip_w
         rw = slip_w.run(store, now)
-        notify.bets_locked(rw.get("new") or [], name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} NCAAW Play{'s' if n != 1 else ''}")
+        if C.BETSLIP_ALERTS:
+            notify.bets_locked(rw.get("new") or [], name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} NCAAW Play{'s' if n != 1 else ''}")
         log("bet slip ncaaw:", {k: v for k, v in rw.items() if k != "new"})
     except Exception:
         traceback.print_exc()
