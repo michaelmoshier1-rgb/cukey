@@ -440,7 +440,7 @@ const lockTxt = (sp, cp) => {
 };
 const confCol = p => p == null ? 'var(--muted)' : p >= .6 ? 'var(--green)' : p >= .5 ? 'var(--muted)' : 'var(--red)';
 function modelState(sp, md) {
-  const E = md.eval || {}, held = (D.hold || {})[sp];
+  const E = md.eval || {}, held = (D.hold || {})[sp] || md.bets_off;
   if (!held && ['Medium', 'High', 'Proven'].includes(md.status)) return ['active', 'Active'];
   if ((E.clv || 0) > 0 && (E.p || 0) >= .6) return ['trend', 'Trending'];
   if (['Learning', 'Quiet', 'Early'].includes(md.status) || E.p == null) return ['early', 'Too early'];   // not enough tested bets to judge yet

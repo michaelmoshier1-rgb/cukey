@@ -38,6 +38,9 @@ PREV_SEASON = {"nfl": ("2025-09-01", "2026-02-15"), "ncaaf": ("2025-08-20", "202
                "ncaab": ("2025-11-01", "2026-04-10"), "ncaaw": ("2025-11-01", "2026-04-10"), "nhl": ("2025-10-01", "2026-06-30"),
                "epl": ("2025-08-15", "2026-05-25")}
 # sports that never bet (still recorded, rated and tested) until lifted here
+# Only these (sport, market) pairs may lock bets; every other model keeps training and scoring but never bets.
+# None = no restriction (each model's own status decides).
+BET_ONLY = {("nhl", "total")}
 HOLD_SPORTS = {"ncaaf": "Its backtest edge came entirely from a few games with huge open-to-close moves, which looks like ESPN "
                          "lookahead openers. Held until openers Cukey watches itself prove an edge.",
                "nfl": "ESPN's NFL openers are early lookahead lines, not the Sunday-night opener you could actually bet. "

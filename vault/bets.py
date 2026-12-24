@@ -193,6 +193,8 @@ def lock_due(bets, checked, games, sport, models, ratings, now, fm=None, oinfo=N
         return 0
     live = {mk: md for mk, md in (models or {}).items()
             if ready(md) or ((sport, mk) in C.ALWAYS_LIVE and isinstance(md, dict) and md.get("weights"))}
+    if C.BET_ONLY is not None:                     # Dec 24: Mike's call, only the listed markets lock bets (rest still tracked/scored)
+        live = {mk: md for mk, md in live.items() if (sport, mk) in C.BET_ONLY}
     if not live:
         return 0
     tennis = C.SPORTS[sport].get("tennis")

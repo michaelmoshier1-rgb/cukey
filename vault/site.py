@@ -127,6 +127,11 @@ def build(now, allg, ratings, models, history, sig, report, bets=None, clv_today
     out["skip_summary"] = {k: dict(n=v["n"], graded=v["graded"], units=round(v["units"], 2),
                                    clv=round(sum(v["clv"]) / len(v["clv"]), 4) if v["clv"] else None) for k, v in summ.items()}
     out["hold"] = dict(C.HOLD_SPORTS)
+    if C.BET_ONLY is not None:                     # only these markets bet; everything else shows as not active
+        for sp_, mks in (out.get("models") or {}).items():
+            for mk_, md_ in (mks or {}).items():
+                if isinstance(md_, dict):
+                    md_["bets_off"] = (sp_, mk_) not in C.BET_ONLY
     out["guard"] = dict(hard=C.HARD_MAX_EXP_CLV, max=C.DEFAULT_MAX_EXP_CLV, gap_sd=C.DEFAULT_GAP_SD, gap_ml=C.DEFAULT_GAP_ML,
                         min_calls=C.CAP_MIN_CALLS, max_cut=C.CAP_MAX_CUT, steam_min=C.STEAM_WINDOW_MIN, steam=C.STEAM_MOVE,
                         sd={sp: [C.SPORTS[sp]["sd"], C.SPORTS[sp]["sd_tot"]] for sp in C.ORDER})
