@@ -1,34 +1,34 @@
 {
  "nfl": {
   "spread": {
-   "n_games": 44,
-   "n_rows": 440,
-   "avg_total": 44.32016728624535,
+   "n_games": 45,
+   "n_rows": 451,
+   "avg_total": 44.31197771587744,
    "target": "line",
    "by_source": {
-    "intraday": 440,
+    "intraday": 451,
     "open": 0
    },
    "status": "Learning"
   },
   "total": {
-   "n_games": 44,
-   "n_rows": 440,
-   "avg_total": 44.32016728624535,
+   "n_games": 45,
+   "n_rows": 451,
+   "avg_total": 44.31197771587744,
    "target": "line",
    "by_source": {
-    "intraday": 440,
+    "intraday": 451,
     "open": 0
    },
    "status": "Learning"
   },
   "ml": {
-   "n_games": 44,
-   "n_rows": 440,
-   "avg_total": 44.32016728624535,
+   "n_games": 45,
+   "n_rows": 451,
+   "avg_total": 44.31197771587744,
    "target": "line",
    "by_source": {
-    "intraday": 440,
+    "intraday": 451,
     "open": 0
    },
    "status": "Learning"
@@ -36,34 +36,34 @@
  },
  "ncaaf": {
   "spread": {
-   "n_games": 22,
-   "n_rows": 228,
-   "avg_total": 52.16535742340927,
+   "n_games": 24,
+   "n_rows": 250,
+   "avg_total": 52.16208791208791,
    "target": "line",
    "by_source": {
-    "intraday": 226,
+    "intraday": 248,
     "open": 2
    },
    "status": "Learning"
   },
   "total": {
-   "n_games": 22,
-   "n_rows": 228,
-   "avg_total": 52.16535742340927,
+   "n_games": 24,
+   "n_rows": 250,
+   "avg_total": 52.16208791208791,
    "target": "line",
    "by_source": {
-    "intraday": 226,
+    "intraday": 248,
     "open": 2
    },
    "status": "Learning"
   },
   "ml": {
-   "n_games": 22,
-   "n_rows": 228,
-   "avg_total": 52.16535742340927,
+   "n_games": 24,
+   "n_rows": 250,
+   "avg_total": 52.16208791208791,
    "target": "line",
    "by_source": {
-    "intraday": 226,
+    "intraday": 248,
     "open": 2
    },
    "status": "Learning"
