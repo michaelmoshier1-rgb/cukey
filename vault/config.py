@@ -41,6 +41,7 @@ PREV_SEASON = {"nfl": ("2025-09-01", "2026-02-15"), "ncaaf": ("2025-08-20", "202
 # Only these (sport, market) pairs may lock bets; every other model keeps training and scoring but never bets.
 # None = no restriction (each model's own status decides).
 BET_ONLY = {("nhl", "total")}
+CUKEY_ALERTS = False          # Dec 27: NHL Totals lock alerts now come from SplashMikey's combined +All alert
 BETSLIP_ALERTS = False        # Dec 24: Bet Slip ntfy alerts off (bets still lock and show on the page); NHL totals alerts stay on
 HOLD_SPORTS = {"ncaaf": "Its backtest edge came entirely from a few games with huge open-to-close moves, which looks like ESPN "
                          "lookahead openers. Held until openers Cukey watches itself prove an edge.",
