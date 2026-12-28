@@ -202,6 +202,12 @@ def main(argv=None):
         log("bet slip ncaaw:", {k: v for k, v in rw.items() if k != "new"})
     except Exception:
         traceback.print_exc()
+    try:                                         # Bet Slip: ATP CLV model (live Dec 28; results only from bets it locks)
+        from . import slip_atp
+        ra = slip_atp.run(store, now)
+        log("bet slip atp:", {k: v for k, v in ra.items() if k != "new"})
+    except Exception:
+        traceback.print_exc()
     state["last_run"] = now.isoformat(timespec="minutes")
     save(STATE, state, compact=False)
 
