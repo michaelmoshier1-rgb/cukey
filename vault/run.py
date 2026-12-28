@@ -206,6 +206,8 @@ def main(argv=None):
         from . import slip_atp
         ra = slip_atp.run(store, now)
         log("bet slip atp:", {k: v for k, v in ra.items() if k != "new"})
+        rw2 = slip_atp.run(store, now, "wta")
+        log("bet slip wta:", {k: v for k, v in rw2.items() if k != "new"})
     except Exception:
         traceback.print_exc()
     state["last_run"] = now.isoformat(timespec="minutes")

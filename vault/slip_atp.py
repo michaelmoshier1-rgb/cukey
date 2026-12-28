@@ -1,4 +1,4 @@
-"""ATP CLV on Bet Slip (from Dec 28 2026): a moneyline model that predicts how far Kalshi's ATP price will move from
+"""ATP + WTA CLV on Bet Slip (ATP from Dec 28 2026, WTA from Dec 28 2026 at a 3-point cutoff): a moneyline model that predicts how far Kalshi's ATP price will move from
 the opener to the close, and bets the side the move should go toward when the predicted move is 2+ win-% points.
 
 Walk-forward test (Cukey's Kalshi ATP data, Jun 2025 - Dec 2026, each month graded with a model trained only on
@@ -25,11 +25,10 @@ from . import config as C
 from . import tennis as T
 from .util import load, parse_t, save
 
-SP = "atp"
-DIR = os.path.join(C.DATA, "slip_atp")
-P_BETS, P_DEC, P_MODEL, P_STATE = (os.path.join(DIR, f) for f in ("bets.json", "decided.json", "model.json", "state.json"))
 OUT = os.path.join(C.DOCS, "slip.json")
-MIN_MOVE = 0.02          # predicted move of the home win % (no-vig), open -> close
+# per tour: predicted-move cutoff (home win %, no-vig, open -> close) and its walk-forward test
+TOURS = {"atp": dict(min_move=0.02, label="ATP", test=dict(clv=0.0087, n=225, beat=0.56, roi=0.037, note="walk-forward Jun 2025 - Dec 2026")),
+         "wta": dict(min_move=0.03, label="WTA", test=dict(clv=0.0093, n=247, beat=0.50, roi=0.061, note="walk-forward Jun 2025 - Nov 2026"))}
 MAX_DRIFT = 0.015        # skip if the price has already moved this far off the opener
 ALPHA = 10.0
 MIN_TRAIN = 800
@@ -149,7 +148,11 @@ def grade(bets, by_id, now):
             b.update(result="void", profit=0.0, graded_at=now.isoformat(timespec="minutes"))
 
 
-def run(store, now):
+def run(store, now, SP="atp"):
+    cfg = TOURS[SP]
+    MIN_MOVE = cfg["min_move"]
+    DIR = os.path.join(C.DATA, "slip_atp" if SP == "atp" else f"slip_{SP}_clv")
+    P_BETS, P_DEC, P_MODEL, P_STATE = (os.path.join(DIR, f) for f in ("bets.json", "decided.json", "model.json", "state.json"))
     os.makedirs(DIR, exist_ok=True)
     state = load(P_STATE, {})
     state.setdefault("live_from", now.isoformat(timespec="minutes"))
@@ -202,7 +205,7 @@ def run(store, now):
     if out:
         try:
             if not any(s.get("key") == SP for s in out.get("sports") or []):
-                out.setdefault("sports", []).append(dict(key=SP, label="ATP", spread=False))
+                out.setdefault("sports", []).append(dict(key=SP, label=cfg["label"], spread=False))
             out["bets"] = sorted([b for b in out.get("bets") or [] if b.get("sport") != SP] + list(bets.values()),
                                  key=lambda b: (b["date"], b["start"], b["key"]))
             out["live_markets"] = sorted(set(out.get("live_markets") or []) | {f"{SP}|ml"})
@@ -216,7 +219,7 @@ def run(store, now):
             ms = lm.get(SP) or {}
             ms.setdefault("ml", {})
             ms["ml"].update(tracking=False, live=True, rule_text=f"Kalshi line predicted to move {MIN_MOVE * 100:g}+ win-% pts from the opener",
-                            test=dict(clv=0.0087, n=225, beat=0.56, roi=0.037, note="walk-forward Jun 2025 - Dec 2026"))
+                            test=cfg["test"])
             out["history"] = [h for h in out.get("history") or [] if h.get("sport") != SP] + lh
             out.setdefault("models", {})[SP] = ms
             save(OUT, out)
