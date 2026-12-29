@@ -130,6 +130,9 @@ def run(store, now):
         for b in bets.values():
             b["track"] = False
         state["live_v1"] = now.isoformat(timespec="minutes")
+    if not state.get("scale10_v1"):                # Dec 28: the 1u-10u scale, past bets included
+        E.resize(bets)
+        state["scale10_v1"] = now.isoformat(timespec="minutes")
     new = lock(E, games, pre, w, bets, decided, now)
     made = len(new)
     E.grade(bets, {g["id"]: g for g in games}, now)

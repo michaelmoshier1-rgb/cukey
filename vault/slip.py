@@ -46,12 +46,30 @@ LIVE = {(SP, "spread"), (SP, "total")}   # markets that lock real bets (NCAAB to
 # NCAAB spread units by our gap to the line, from the walk-forward test's CLV by gap (1,675 bets, 2024-25 to now):
 #   3.5-4 pts ~0%, 4-5 +0.3%, 5-6 +1.9%, 6-8 +4.1%, 8+ +7.2%. Range 1u (smallest edge) to 4u (biggest).
 #   Dec 28, without spreads listed for the wrong team: 3-4 pts -0.4%, 4-5 0.0%, 5-6 +1.4%, 6-8 +2.5%, 8+ +5.0%.
-SPREAD_UNITS = [(8.0, 4.0), (6.5, 3.0), (5.5, 2.0), (4.5, 1.5), (0.0, 1.0)]
+# Dec 28: the same order of strength on a 1u-10u scale (was 1 / 1.5 / 2 / 3 / 4u). Walk-forward, without reversed lines: ROI
+#   +8.2% vs +6.6% over 2024-25 to now (2024-25 +4.1 vs +2.0, 2025-26 +12.2 vs +10.8, 2026-27 -1.3 vs +0.5), about the same
+#   drawdowns at the same total stake. 1u is worth less of the bankroll: kelly() divides by the average units per bet.
+SPREAD_UNITS = [(8.0, 10.0), (6.5, 7.0), (5.5, 4.0), (4.5, 2.0), (0.0, 1.0)]
 
 
 # NCAAB total units (tracked for now): walk-forward CLV by gap with recent form, Dec 12: 4-5 pts +1.4%, 5-6 +2.4%,
 # 6-8 +3.6%, 8+ +5.6%.
-TOTAL_UNITS = [(8.0, 3.5), (6.0, 2.5), (5.0, 1.5), (0.0, 1.0)]
+TOTAL_UNITS = [(8.0, 8.0), (6.0, 6.0), (5.0, 2.0), (0.0, 1.0)]      # Dec 28: 1u-10u scale (was 1 / 1.5 / 2.5 / 3.5u)
+RESIZE = {1.0: 1.0, 1.5: 2.0, 2.0: 4.0, 2.5: 6.0, 3.0: 7.0, 3.5: 8.0, 4.0: 10.0}     # old size -> new size, for bets already locked
+
+
+def resize(bets):
+    """One time (Dec 28): every locked bet moves to the 1u-10u scale at the strength it was locked with.
+    Returns new average units / old average, to restate the Kelly share of bankroll per unit."""
+    a = b_ = 0.0
+    for b in bets.values():
+        old = b.get("units") or 1.0
+        new = RESIZE.get(old, old)
+        a, b_ = a + old, b_ + new
+        if b.get("profit") is not None:
+            b["profit"] = round(b["profit"] * new / old, 4)
+        b["units"] = new
+    return b_ / a if a else 1.0
 
 
 # Price in the gap (Dec 15). In the walk-forward test, an opener's juice on our side moves CLV by 0.26 (spreads) / 0.31
@@ -928,6 +946,17 @@ def run(store, now, games=None, cukey=None):
         if os.path.exists(p):
             os.remove(p)
         state["totals_live_v1"] = dict(at=now.isoformat(timespec="minutes"), alerted=len(promoted))
+    if not state.get("scale10_v1"):           # one time (Dec 28): 1u-10u scale, past bets included (see resize)
+        f = resize({k: b for k, b in bets.items() if b.get("sport") == SP})
+        for b in bets.values():
+            if b.get("kpct"):
+                b["kpct"] = round(b["kpct"] / f, 5)              # same dollars per day as before, spread over more units
+        state["kelly_hist"] = {d: round(v / f, 5) for d, v in (state.get("kelly_hist") or {}).items()}
+        p = os.path.join(P_INTRA, f"{today}.json")                 # today's expected profit restarts at the new sizes
+        if os.path.exists(p):
+            os.remove(p)
+        state["sized_v"] = [list(x) for x in SPREAD_UNITS]
+        state["scale10_v1"] = dict(at=now.isoformat(timespec="minutes"), factor=round(f, 3))
     if state.get("sized_v") != [list(x) for x in SPREAD_UNITS]:   # sizing schedule set or changed: re-size every live spread bet to it, past ones
         for b in bets.values():                 # too (graded profit rescaled to the new units)
             if (b.get("sport"), b.get("mkt")) in LIVE and b.get("mkt") == "spread" and b.get("gap") is not None:
