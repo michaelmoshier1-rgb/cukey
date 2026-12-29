@@ -8,11 +8,15 @@ from .model import norm
 def reversed_open(g):
     """True once we can see the opening spread was the other team's: the line flipped to the same size on the other side.
     The close is the corrected one. Real line moves don't do this."""
-    S = [x for x in g.get("snaps") or [] if x[1] is not None]
-    for a, b in zip(S, S[1:]):            # the moment it flipped (small lines: only if the two prices swapped as well)
-        if a[1] * b[1] < 0 and abs(a[1] + b[1]) <= 1 and (abs(a[1]) >= 2.5 or (a[2] == b[3] and a[3] == b[2] and a[2] != a[3])):
-            return True
     o, c = norm("spread", (g.get("espn_open") or {}).get("spread")), norm("spread", (g.get("close") or {}).get("spread"))
+    if o and c and None not in (o[0], c[0]) and o[0] * c[0] >= 0:
+        return False                                             # closed on the side it opened: the opener was right
+    S = [x for x in g.get("snaps") or [] if x[1] is not None]
+    for a, b in zip(S, S[1:]):                                   # the moment it flipped: same number, other team
+        if a[1] * b[1] < 0 and abs(a[1] + b[1]) <= 1:
+            swapped = a[2] == b[3] and a[3] == b[2] and a[2] != a[3]             # small lines: only if the prices swapped as well
+            if abs(a[1]) >= (2.5 if g.get("neutral") else 4) or (g.get("neutral") and swapped):
+                return True
     if not o or not c or o[0] is None or c[0] is None or o[0] * c[0] >= 0:
         return False
     gap, off = abs(o[0] - c[0]), abs(o[0] + c[0])

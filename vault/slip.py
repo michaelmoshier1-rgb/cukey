@@ -647,6 +647,8 @@ def grade(bets, by_id, now):
             if b["result"] != "void":
                 b.update(result="void", profit=0.0, clv=None, live_clv=None, close_final=True, reversed=True, graded_at=now.isoformat(timespec="minutes"))
             continue
+        if b.pop("reversed", None):                            # voided by an earlier, stricter check: grade it normally
+            b.update(result="pending", profit=None, clv=None, live_clv=None, close_final=False, graded_at=None)
         cl = norm(b["mkt"], (g.get("close") or {}).get(b["mkt"]))
         if cl and not b["close_final"]:
             c = clv_of(b["mkt"], SP, b["side"], b["cur"], cl)
