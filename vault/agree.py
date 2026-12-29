@@ -22,6 +22,7 @@ from datetime import timedelta
 import numpy as np
 
 from . import config as C
+from .reversed_lines import reversed_open
 from .model import clv_of, cur_of, norm, predict_live, side_q
 from .util import am_prob, load, ncdf, parse_t, save
 
@@ -94,9 +95,11 @@ def track_cukey(a, sp, mk, games, model, ratings, fm):
 
 def grade(a, by_id):
     for c in a["calls"].values():
-        if c["close"] is not None:
+        g = by_id.get((c["sport"], c["gid"])) if c["close"] is None or c["mkt"] == "spread" else None
+        if g and c["mkt"] == "spread" and not c.get("reversed") and reversed_open(g):
+            c.update(reversed=True, toward=None, clv=None)      # the feed had the teams swapped: not a line move
+        if c["close"] is not None or c.get("reversed"):
             continue
-        g = by_id.get((c["sport"], c["gid"]))
         if not g or g.get("state") == "pre":
             continue
         cl = norm(c["mkt"], (g.get("close") or {}).get(c["mkt"]))
@@ -141,7 +144,7 @@ def _band_of(sp, mk, c):
 def stats(a, sp, mk):
     """Agreement for one market from every graded call."""
     cs = sorted([c for c in a["calls"].values() if c["sport"] == sp and c["mkt"] == mk and c["toward"] is not None], key=lambda c: c["start"])
-    pending = sum(1 for c in a["calls"].values() if c["sport"] == sp and c["mkt"] == mk and c["toward"] is None)
+    pending = sum(1 for c in a["calls"].values() if c["sport"] == sp and c["mkt"] == mk and c["toward"] is None and not c.get("reversed"))
 
     def summ(v):
         t = [c["toward"] for c in v]

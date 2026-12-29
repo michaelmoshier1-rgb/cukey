@@ -54,6 +54,7 @@ def record(store, now, state):
 def lock(E, games, pre, w, bets, decided, now):
     """Each game once, at its opening line: the bet the model would make there (tracking)."""
     from .bets import bet_key, off_opener
+    from .reversed_lines import untrusted
     from .model import cur_of
     from .util import am_prob
     stamp = now.isoformat(timespec="minutes")
@@ -80,6 +81,8 @@ def lock(E, games, pre, w, bets, decided, now):
             if am_prob(price) is None:
                 continue
             moved = off_opener(g, mk, side, cur)
+            if not moved and mk == "spread":
+                moved = untrusted(g, r, cur[0])        # the line may be listed for the wrong team
             eg = E.egap(mk, gap, price)
             decided[k] = dict(at=stamp, side=side, gap=round(gap, 2), egap=round(eg, 2), moved=moved)
             if moved or eg < E.RULES[mk]["min_gap"] or gap > E.MAX_GAP[mk] or (mk == "spread" and abs(cur[0]) >= E.MAX_SPREAD_LINE):

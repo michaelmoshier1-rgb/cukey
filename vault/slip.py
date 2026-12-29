@@ -28,6 +28,7 @@ import numpy as np
 
 from . import adapt as AD, agree as AG, config as C, news, slip_market as SM, slip_ratings as SR
 from .model import clv_of, clv_ev, cur_of, norm
+from .reversed_lines import reversed_open, untrusted
 from .util import am_dec, am_prob, load, ncdf, parse_t, save
 
 SP = "ncaab"
@@ -44,6 +45,7 @@ LIVE = {(SP, "spread"), (SP, "total")}   # markets that lock real bets (NCAAB to
                           # no Results: they show only on the Models tab, so we can see whether they earn a way back.
 # NCAAB spread units by our gap to the line, from the walk-forward test's CLV by gap (1,675 bets, 2024-25 to now):
 #   3.5-4 pts ~0%, 4-5 +0.3%, 5-6 +1.9%, 6-8 +4.1%, 8+ +7.2%. Range 1u (smallest edge) to 4u (biggest).
+#   Dec 28, without spreads listed for the wrong team: 3-4 pts -0.4%, 4-5 0.0%, 5-6 +1.4%, 6-8 +2.5%, 8+ +5.0%.
 SPREAD_UNITS = [(8.0, 4.0), (6.5, 3.0), (5.5, 2.0), (4.5, 1.5), (0.0, 1.0)]
 
 
@@ -143,7 +145,7 @@ T_FEAT = [("bias", "League scoring", "Baseline."),
           ("form", "Recent form", "Both teams' last 5 games: how far their actual totals ran over or under our efficiency total.")]
 S_FEAT_M = S_FEAT + [("mkt", "Market rating", "Home minus away team strength, solved from this season's earlier closing spreads.")]
 T_FEAT_M = T_FEAT + [("mkt", "Market total", "League total plus both teams' scoring effects, solved from this season's earlier closing totals.")]
-MODEL_V = 4      # bump to force today's refit (4: recent form in totals)
+MODEL_V = 5      # bump to force today's refit (5: spreads listed for the wrong team removed)
 
 # lock-time grid (minutes): after the line opens, and before tip
 OPEN_SLOTS = list(range(15, 24 * 60 + 1, 15))     # 15 min to 24 h after the estimated open (never at it)
@@ -287,6 +289,8 @@ def backtest(games, pre):
                 for mk in ("spread", "total"):
                     if not eligible(mk, r) or not o.get(mk) or not c.get(mk) or o[mk][0] is None or c[mk][0] is None:
                         continue
+                    if mk == "spread" and (reversed_open(g) or untrusted(g, r, o[mk][0])):
+                        continue                                # not a spread we'd bet, or never a real line (see reversed_lines)
                     side, gap = pick(mk, fr, o[mk])
                     clv = clv_of(mk, SP, side, o[mk], c[mk])
                     if clv is None:
@@ -455,7 +459,7 @@ def _line_at(g, mk, t_iso):
 def replay(g, mk, w, r):
     """Every lock time for one finished game: {slot: [clv, gap, moved our way]} where the rule would have bet."""
     cl = norm(mk, (g.get("close") or {}).get(mk))
-    if not cl:
+    if not cl or (mk == "spread" and (reversed_open(g) or untrusted(g, r, ((g.get("espn_open") or {}).get("spread") or [None])[0]))):
         return {}
     out = {}
     for sl in SLOTS:
@@ -478,7 +482,7 @@ def replay(g, mk, w, r):
 def update_timing(timing, games, pre, w):
     """timing = {"est": {...}, "games": {gid: {...}}}. Replays are redone if the estimated open moves."""
     n = 0
-    est = {mk: OPEN_EST.get(mk, OPEN_DEFAULT) for mk in ("spread", "total")}
+    est = dict({mk: OPEN_EST.get(mk, OPEN_DEFAULT) for mk in ("spread", "total")}, v=2)    # v2: reversed lines removed
     if timing.get("est") != est:
         timing.clear()
         timing.update(est=est, games={})
@@ -585,6 +589,10 @@ def lock_due(games, pre, w, models, timing_rate, bets, decided, now):
             if mk == "spread" and abs(cur[0]) >= MAX_SPREAD_LINE:
                 continue
             k = bet_key(SP, g["id"], mk, side)
+            bad = untrusted(g, r, cur[0]) if mk == "spread" else None
+            if bad:
+                decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number, but {bad}")
+                continue
             cap = ADAPT["max_gap"].get(mk, MAX_GAP[mk])
             if gap > cap:
                 decided[k] = dict(at=stamp, why=f"{gap:.1f} pts from our number: past the {cap:g}-pt cap" +
@@ -635,6 +643,10 @@ def grade(bets, by_id, now):
             continue
         if g.get("tv") and not b.get("tv"):
             b["tv"] = g["tv"]
+        if b["mkt"] == "spread" and reversed_open(g):           # the teams were swapped in the feed: nobody could bet this number
+            if b["result"] != "void":
+                b.update(result="void", profit=0.0, clv=None, live_clv=None, close_final=True, reversed=True, graded_at=now.isoformat(timespec="minutes"))
+            continue
         cl = norm(b["mkt"], (g.get("close") or {}).get(b["mkt"]))
         if cl and not b["close_final"]:
             c = clv_of(b["mkt"], SP, b["side"], b["cur"], cl)
