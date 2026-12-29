@@ -986,6 +986,10 @@ def run(store, now, games=None, cukey=None):
         b.setdefault("kpct", kp)
     set_edges(bets, models)
     by_id = {g["id"]: g for g in games}
+    for b in bets.values():                      # each open bet's CLV as of the run before: the arrow next to CLV on the Plays tab
+        b.pop("prev_clv", None)
+        if not b["close_final"] and b.get("live_clv") is not None:
+            b["prev_clv"] = b["live_clv"]
     grade(bets, by_id, now)
     xb = {k: dict(b, track=(b["sport"], b["mkt"]) not in LIVE) for k, b in extra_bets(cukey).items()
           if (b.get("locked_at") or "") >= state["live_from"]}   # Cukey bets from the reset on (NHL totals: tracked)
