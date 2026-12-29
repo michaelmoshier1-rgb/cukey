@@ -194,14 +194,6 @@ def main(argv=None):
         log("bet slip:", len(nb), "new bets")
     except Exception:
         traceback.print_exc()
-    try:                                         # Bet Slip: women's college basketball (live since Dec 23, with alerts)
-        from . import slip_w
-        rw = slip_w.run(store, now)
-        if C.BETSLIP_ALERTS:
-            notify.bets_locked(rw.get("new") or [], name="Bet Slip", page=slip.PAGE, title=lambda n: f"Locked - {n} NCAAW Play{'s' if n != 1 else ''}")
-        log("bet slip ncaaw:", {k: v for k, v in rw.items() if k != "new"})
-    except Exception:
-        traceback.print_exc()
     try:                                         # Bet Slip: ATP CLV model (live Dec 28; results only from bets it locks)
         from . import slip_atp
         ra = slip_atp.run(store, now)

@@ -1,7 +1,7 @@
 """Spreads listed for the wrong team. ESPN sometimes has a college game's two teams swapped, nearly always on neutral
 courts, until it corrects itself (often on game day): Utah State +8.5 / +9.5 all afternoon, then -9.5 just before tip
 (Dec 21 2026). At the opener that looks like a huge edge, and the correction looks like a huge line move our way, so it
-fakes both bets and CLV. Used by Bet Slip (NCAAB and NCAAW spreads); Bet Slip's +Early tab has the same rules."""
+fakes both bets and CLV. Used by Bet Slip (NCAAB spreads); Bet Slip's +Early tab has the same rules."""
 from .model import norm
 
 
