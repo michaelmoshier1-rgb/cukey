@@ -794,7 +794,7 @@ def backfill(games, pre, bets, decided, first_day, last_day, mkts=("spread", "to
 
 
 # ---------------- models pulled in from Cukey (bets, lock times and stats exactly as Cukey runs them) ----------------
-FROM_CUKEY = [("nhl", "total")]   # NHL totals (Challenger and WTA 125 removed Dec 8: no edge)
+FROM_CUKEY = []   # none: Bet Slip is NCAAB only (Challenger and WTA 125 removed Dec 8, NHL totals Dec 30)
 
 
 def extra_bets(cukey):
